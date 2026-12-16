@@ -33,7 +33,7 @@ Cómo se ejecuta cada carril con BMad: construir con Amelia (`bmad-agent-dev` �
 
 - Node ≥22.12 (CI usa 24), pnpm 12.8.1 (`packageManager`), Go 1.27 (`go.mod`).
 - `pnpm lint|test|build` en la raíz solo recorren `apps/*`; no tocan Go. Go se verifica desde `services/tasks`: `gofmt -l .` sin salida, `go vet ./...`, `go test ./...`, `go build ./...`.
-- `pnpm -r --if-present` omite en silencio los paquetes sin el script: todo paquete nuevo define `lint`, `test` y `build`, o CI pasa sin verificarlo. Hoy `apps/web` y `apps/gateway` no definen ninguno.
+- `pnpm -r --if-present` omite en silencio los paquetes sin el script: todo paquete nuevo define `lint`, `test` y `build`, o CI pasa sin verificarlo. Hoy `apps/web` los define; `apps/gateway` aún no.
 - El job Go de CI tiene `services/tasks` fijo: un servicio Go nuevo se añade a `go.work` y al workflow.
 - BMad: `_bmad/` (config del equipo) se versiona, pero `.claude/` está en `.gitignore`, así que las skills no viajan con el repo. Tras clonar, instalarlas con `npx skills add bmad-code-org/BMAD-METHOD/skills/core-tools --skill '*' -y` y `npx skills add bmad-code-org/BMAD-METHOD/skills/method --skill '*' -y` (`skills-lock.json` registra las versiones usadas) y, si falta `_bmad/scripts`, ejecutar `bmad setup`. Sin eso, `bmad-agent-dev`, `bmad-build` y `bmad-code-review` no arrancan.
 
