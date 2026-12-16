@@ -2,7 +2,7 @@
 
 Aplicación web de lista de tareas (SPA) organizada como **monorepo**. Los usuarios inician sesión con Google (SSO) y gestionan sus tareas personales: crear, editar, eliminar y marcar como completadas.
 
-> Estado: **Fase 1 en curso.** Contratos OpenAPI, servicio Tasks, gateway y login/header están implementados; la UI de tareas y el despliegue a QA están en curso. El detalle completo está en [docs/analisis-requerimientos.md](docs/analisis-requerimientos.md) y la fuente original en [requeriments.md](docs/requeriments.md).
+> Estado: **Fase 1 en curso.** Contratos OpenAPI, servicio Tasks, gateway y SPA (login, header y gestión de tareas) están implementados; falta el primer despliegue a QA. El detalle completo está en [docs/analisis-requerimientos.md](docs/analisis-requerimientos.md) y la fuente original en [requeriments.md](docs/requeriments.md).
 
 ## Funcionalidad
 
