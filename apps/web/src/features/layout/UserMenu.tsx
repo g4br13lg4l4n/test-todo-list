@@ -14,9 +14,9 @@ export function UserMenu() {
       </p>
     )
   }
-  if (me.isFetching) return <Spinner label="Cargando usuario" />
   // Un 401 lo trata la política de login.md (descarta el JWT y, si procede, re-login): sin error aquí.
-  if (me.error instanceof ApiRequestError && me.error.code === 'unauthorized') return null
+  if (me.isError && me.error instanceof ApiRequestError && me.error.code === 'unauthorized') return null
+  if (!me.isError) return <Spinner label="Cargando usuario" />
   return (
     <div className="flex items-center gap-2 text-sm text-gray-700">
       <span>No se pudo cargar tu perfil</span>

@@ -8,7 +8,7 @@ import { RouterProvider, createAppRouter } from './router'
 
 export function App({ history, queryClient: providedClient }: { history?: RouterHistory; queryClient?: QueryClient }) {
   const [queryClient] = useState(() => providedClient ?? createQueryClient())
-  const [api] = useState(createSessionApi)
+  const [api] = useState(() => createSessionApi(queryClient))
   const [router] = useState(() => createAppRouter(history))
 
   return (

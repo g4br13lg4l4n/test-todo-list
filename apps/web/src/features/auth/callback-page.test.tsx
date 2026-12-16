@@ -292,6 +292,8 @@ describe('callback /auth/callback (login.md AC-09..AC-18, AC-29)', () => {
   it('AC-29: con state válido toma el contador del sufijo -n<k> y no escribe ninguna clave nueva en sessionStorage', async () => {
     const { state } = savedLogin(1)
     tokenSpy()
+    // El contador se conserva en memoria hasta que una operación autenticada responda 2xx (AC-27).
+    server.use(http.get(`${CONTRACT_BASE_URL}/me`, () => new Promise(() => {})))
 
     renderApp({ path: '/auth/callback', hash: `#code=${CODE}&state=${state}` })
 
