@@ -43,7 +43,7 @@ Negativas, aceptadas:
 - **`state` y `code_verifier` del login:** el redirect a Google recarga la página, así que se guardan en `sessionStorage` antes de redirigir, se leen y se borran en el callback (éxito o error). Es la única excepción, junto con el booleano de logout, a "nada persistido en el navegador". Nunca se guarda el JWT ni el código firmado.
 - **Código de canje:** firmado, vale ≤60 s y puede canjearse más de una vez dentro de ese plazo, siempre con su `code_verifier`. Es el costo de no guardar estado en el servidor.
 - **Entrega:** el código viaja en el fragmento de la URL del callback del SPA, nunca en la query, y el JWT nunca va en una URL.
-- **Pendiente:** autenticación servicio a servicio hacia Go (IAM de Cloud Run con `X-Serverless-Authorization`, para no chocar con el `Authorization` del usuario). Decidir con Winston antes de E6.
+- **Autenticación servicio a servicio hacia Go:** resuelta en el [ADR 0002](0002-autenticacion-servicio-a-servicio.md) (IAM de Cloud Run con `X-Serverless-Authorization`, para no chocar con el `Authorization` del usuario).
 
 ## Alternativas descartadas
 
