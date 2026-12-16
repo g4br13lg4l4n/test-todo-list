@@ -254,3 +254,76 @@ describe('mapeo de errores de Go a la API pública', () => {
     expect(slow.body).toEqual({ code: 'upstream_timeout', message: 'el servicio no respondió a tiempo' })
   })
 })
+
+describe('identidad de servicio hacia Go (GO_SERVICE_AUTH)', () => {
+  it('con none (por defecto en local) no envía X-Serverless-Authorization', async () => {
+    await request(t.app).get('/tasks').set('Authorization', auth).expect(200)
+
+    expect(t.config.goServiceAuth).toBe('none')
+    expect(t.serviceTokens.calls).toBe(0)
+    expect(t.go.requests[0]!.headers['x-serverless-authorization']).toBeUndefined()
+  })
+
+  describe('con cloudrun-iam', () => {
+    let iam: TestApp
+    let userAuth: string
+    beforeAll(async () => {
+      iam = await buildTestApp({ GO_SERVICE_AUTH: 'cloudrun-iam' })
+      userAuth = `Bearer ${(await iam.signIn()).accessToken}`
+    })
+    afterAll(() => iam.close())
+    beforeEach(() => {
+      iam.go.requests.length = 0
+      iam.go.reply(conformant)
+      iam.logs.length = 0
+      iam.serviceTokens.failNext = false
+    })
+
+    it('cada operación lleva el ID token de servicio y el JWT del usuario intacto', async () => {
+      await request(iam.app).get('/tasks').set('Authorization', userAuth).expect(200)
+      await request(iam.app).post('/tasks').set('Authorization', userAuth).send({ title: 'x' }).expect(201)
+      await request(iam.app).patch('/tasks/abc').set('Authorization', userAuth).send({ completed: true }).expect(200)
+      await request(iam.app).delete('/tasks/abc').set('Authorization', userAuth).expect(204)
+
+      expect(iam.go.requests).toHaveLength(4)
+      for (const received of iam.go.requests) {
+        expect(received.headers.authorization).toBe(userAuth)
+        expect(received.headers['x-serverless-authorization']).toBe(`Bearer ${iam.serviceTokens.token}`)
+      }
+    })
+
+    it('ignora un X-Serverless-Authorization enviado por el cliente', async () => {
+      await request(iam.app).get('/tasks').set('Authorization', userAuth).set('X-Serverless-Authorization', 'Bearer del-cliente').expect(200)
+      expect(iam.go.requests[0]!.headers['x-serverless-authorization']).toBe(`Bearer ${iam.serviceTokens.token}`)
+    })
+
+    it('si el proveedor falla responde 502 upstream_unavailable, sin llamar a Go y sin filtrar el token', async () => {
+      iam.serviceTokens.failNext = true
+      const res = await request(iam.app).get('/tasks').set('Authorization', userAuth)
+
+      expect(res.status).toBe(502)
+      expect(res.body).toMatchObject({ code: 'upstream_unavailable' })
+      expect(iam.go.requests).toHaveLength(0)
+      expect(res.text).not.toContain(iam.serviceTokens.token)
+      expect(JSON.stringify(res.headers)).not.toContain(iam.serviceTokens.token)
+      expect(iam.logs.length).toBeGreaterThan(0)
+      expect(iam.logs.join('\n')).not.toContain(iam.serviceTokens.token)
+    })
+
+    it('ni el cuerpo de un error de Go ni los registros contienen el ID token', async () => {
+      iam.go.reply(() => ({ status: 500, body: { code: 'internal_error', message: 'fallo' } }))
+      const res = await request(iam.app).get('/tasks').set('Authorization', userAuth)
+
+      expect(res.status).toBe(500)
+      expect(res.text).not.toContain(iam.serviceTokens.token)
+      expect(iam.logs.join('\n')).not.toContain(iam.serviceTokens.token)
+    })
+
+    it('un 401 de Go (JWT del usuario inválido) sigue siendo 401 unauthorized', async () => {
+      iam.go.reply(() => ({ status: 401, body: { code: 'unauthorized', message: 'token inválido' } }))
+      const res = await request(iam.app).get('/tasks').set('Authorization', userAuth)
+      expect(res.status).toBe(401)
+      expect(res.body).toMatchObject({ code: 'unauthorized' })
+    })
+  })
+})

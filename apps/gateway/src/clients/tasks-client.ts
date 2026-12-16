@@ -1,4 +1,6 @@
 import type { ContractValidator } from '../contract/validator.js'
+import type { Logger } from '../logger.js'
+import type { ServiceTokenProvider } from './service-auth.js'
 
 /** Respuesta de Go ya comprobada contra `tasks.yaml`: estado declarado y cuerpo conforme. */
 export interface UpstreamResult {
@@ -32,15 +34,32 @@ export interface TasksClientOptions {
   timeoutMs: number
   /** Validador de `tasks.yaml` (RNF-04): la respuesta de Go se rechaza si no lo cumple. */
   validator: ContractValidator
+  /**
+   * Identidad de servicio (ADR 0002). Si se da, cada llamada lleva `X-Serverless-Authorization: Bearer <ID token>`;
+   * si el token no se puede obtener, la llamada falla y nunca se hace sin identidad de servicio.
+   */
+  serviceTokens?: ServiceTokenProvider
+  logger?: Logger
 }
 
 /**
  * Cliente HTTP del servicio Go. Solo reenvía `Authorization` (sin interpretarlo), `Accept` y
- * `Content-Type`: ninguna otra cabecera del cliente llega a Go y el `userId` nunca viaja en la URL, la
+ * `Content-Type`, y añade por su cuenta `X-Serverless-Authorization` con `serviceTokens`: ninguna otra cabecera del cliente llega a Go y el `userId` nunca viaja en la URL, la
  * query ni el cuerpo (lo toma Go del `sub` del JWT).
  */
-export function createTasksClient({ baseUrl, timeoutMs, validator }: TasksClientOptions): TasksClient {
+export function createTasksClient({ baseUrl, timeoutMs, validator, serviceTokens, logger }: TasksClientOptions): TasksClient {
   async function call(operationId: string, method: string, path: string, authorization: string, body?: unknown): Promise<UpstreamResult> {
+    let serviceAuthorization: string | undefined
+    if (serviceTokens) {
+      try {
+        serviceAuthorization = `Bearer ${await serviceTokens.getIdToken()}`
+      } catch {
+        // Sin registrar la causa: el origen podría incluir el token en su mensaje.
+        logger?.error('no se pudo obtener el ID token de servicio para llamar al servicio de tareas')
+        throw new UpstreamUnavailableError('sin identidad de servicio')
+      }
+    }
+
     let status: number
     let text: string
     try {
@@ -49,6 +68,7 @@ export function createTasksClient({ baseUrl, timeoutMs, validator }: TasksClient
         headers: {
           authorization,
           accept: 'application/json',
+          ...(serviceAuthorization ? { 'x-serverless-authorization': serviceAuthorization } : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
