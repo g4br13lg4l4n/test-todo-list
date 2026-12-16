@@ -33,7 +33,7 @@ async function setup(google?: Partial<GoogleOidcClient>) {
     },
     ...google,
   }
-  const service = createAuthService({ google: client, sealer, tokens, spaCallbackUrl: config.spaCallbackUrl, clock })
+  const service = createAuthService({ google: client, sealer, tokens, spaCallbackUrl: config.spaCallbackUrl })
   return { service, sealer, tokens, seen, config, advance: (s: number) => (now = new Date(now.getTime() + s * 1000)) }
 }
 
