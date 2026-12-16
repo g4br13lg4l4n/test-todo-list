@@ -164,8 +164,33 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      '@redocly/cli':
+        specifier: ^2.93.0
+        version: 2.93.0
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   apps/gateway: {}
 
   apps/web: {}
+
+packages:
+
+  '@redocly/cli@2.93.0':
+    resolution: {integrity: sha512-OXPl355MtCutrZrRJbFlxCizg/mg0qJT2ZE35jbn2co/TDDE6VVQkhWl1zm6zkV0REn/U9aci8aYGrKMAafnVA==}
+    engines: {node: '>=22.13.0', npm: '>=10'}
+    hasBin: true
+
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
+snapshots:
+
+  '@redocly/cli@2.93.0': {}
+
+  yaml@2.9.1: {}

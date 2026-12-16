@@ -1,0 +1,24 @@
+# Lint de contratos OpenAPI (RNF-04: la API se documenta y se valida en CI).
+# `recommended-strict` convierte los avisos en errores: un aviso no se ignora.
+extends:
+  - recommended-strict
+
+apis:
+  tasks:
+    root: contracts/openapi/tasks.yaml
+  gateway:
+    root: contracts/openapi/gateway.yaml
+    rules:
+      # El login es una redirección (302, sin 2XX) y el JWKS público no puede fallar por
+      # petición del cliente (sin 4XX): ambas reglas no aplican a esos endpoints.
+      # scripts/contracts/gateway.contract.test.mjs exige éxito (2XX o 302) y 4XX en cada operación salvo el JWKS.
+      operation-2xx-response: off
+      operation-4xx-response: off
+
+rules:
+  operation-operationId: error
+  operation-summary: error
+  # Proyecto privado sin licencia publicada.
+  info-license: off
+  # Los servers son locales o por ambiente (Cloud Run), no ejemplos públicos.
+  no-server-example.com: off
