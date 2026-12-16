@@ -16,8 +16,15 @@ Servicio Go que posee el dominio de tareas y es el único con acceso a Firestore
 
 - Capas en `internal/`: `domain` → `application` (casos de uso) → `ports`; `adapters/http` (entrada) y `adapters/firestore` (salida). Las dependencias apuntan hacia adentro: `domain` no importa nada de afuera, y el SDK de Firestore solo aparece en `adapters/firestore`.
 - Datos: `users/{uid}/tasks/{taskId}` con `title` (obligatorio), `description?`, `completed`, `completedAt?`, `createdAt`, `updatedAt`. Eliminar es borrado físico.
-- Tests: casos de uso contra un repositorio *fake* del puerto (testify); el adaptador Firestore contra el Firestore Emulator, nunca contra un proyecto GCP real. TODO (E2): el comando del emulador se fija cuando exista.
+- Tests: casos de uso contra un repositorio *fake* del puerto (testify); el adaptador Firestore contra el Firestore Emulator, nunca contra un proyecto GCP real. Comando del emulador y cómo correr las pruebas: `services/tasks/README.md`; sin `FIRESTORE_EMULATOR_HOST` esas pruebas se omiten con aviso.
 - Los handlers validan contra el contrato OpenAPI; una respuesta que no cumpla `tasks.yaml` es un bug del servicio, no del consumidor.
-- Al añadir la primera dependencia (genera `go.sum`), activar `cache` en el job Go de `.github/workflows/ci.yml` (el comentario del workflow lo marca para E2).
 
 <!-- /bmad:context -->
+
+## Estado de E2 (notas del carril, fuera del bloque gestionado)
+
+- Implementado: dominio, casos de uso, adaptador HTTP con middleware JWT (ES256, JWKS con caché y rotación por `kid`), adaptador Firestore, configuración por entorno y `cmd/tasks`. Guía de uso, variables y emulador: `README.md` y `.env.example`.
+- Contrato: el test `internal/adapters/http/contract_test.go` lee `contracts/openapi/tasks.yaml`; un cambio del contrato sin el cambio de código (o al revés) rompe el test.
+- Supuesto de carril: rutas o métodos fuera del contrato responden `404`/`405` con el esquema `Error` y `code: invalid_request` (el contrato no define un `404` genérico y `task_not_found` queda para tareas).
+- `JWKS_URL` y `JWT_ISSUER` solo admiten `http` hacia localhost; en cualquier otro host el servicio exige `https`.
+- CI: las pruebas del adaptador Firestore no corren en CI mientras el job Go no levante el emulador (hoy se omiten). Decisión pendiente del usuario.
