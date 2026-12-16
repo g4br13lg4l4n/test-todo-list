@@ -1,0 +1,122 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createTasksClient, UpstreamTimeoutError, UpstreamUnavailableError, type TasksClient } from '../../src/clients/tasks-client.js'
+import { ContractValidator } from '../../src/contract/validator.js'
+import { contractPath, loadOpenApi } from '../../src/contract/spec.js'
+import { startFakeGo, type FakeGo } from '../helpers/fake-go.js'
+
+const task = {
+  id: '7Hq2mXa9PzRtLw3KbN1c',
+  title: 'Comprar leche',
+  completed: false,
+  createdAt: '2026-12-16T09:00:00Z',
+  updatedAt: '2026-12-16T09:00:00Z',
+}
+const AUTH = 'Bearer aaa.bbb.ccc'
+
+let go: FakeGo
+let client: TasksClient
+const validator = new ContractValidator(loadOpenApi(contractPath('tasks.yaml')))
+
+beforeAll(async () => {
+  go = await startFakeGo()
+  client = createTasksClient({ baseUrl: go.url, timeoutMs: 400, validator })
+})
+afterAll(async () => go.close())
+beforeEach(() => {
+  go.requests.length = 0
+  go.reply(() => ({ status: 200, body: { items: [task] } }))
+})
+
+describe('reenvío hacia Go', () => {
+  it('reenvía Authorization tal cual, sin interpretarlo', async () => {
+    const odd = 'Bearer no.es.un-jwt-valido  '
+    await client.listTasks(odd)
+    expect(go.requests[0]!.headers.authorization).toBe(odd.trim())
+  })
+
+  it('solo envía Authorization, Accept y Content-Type: ninguna cabecera de identidad ni cookie', async () => {
+    await client.createTask(AUTH, { title: 'x' })
+    const names = Object.keys(go.requests[0]!.headers)
+
+    expect(names).toEqual(expect.arrayContaining(['authorization', 'accept', 'content-type']))
+    for (const forbidden of ['cookie', 'x-user-id', 'x-userid', 'x-forwarded-user', 'x-goog-authenticated-user-email', 'x-forwarded-for']) {
+      expect(names).not.toContain(forbidden)
+    }
+  })
+
+  it('usa las rutas y métodos de tasks.yaml', async () => {
+    go.reply((request) => ({ status: request.method === 'DELETE' ? 204 : request.method === 'POST' ? 201 : 200, body: request.method === 'DELETE' ? undefined : request.url === '/tasks' && request.method === 'GET' ? { items: [] } : task }))
+    await client.listTasks(AUTH)
+    await client.createTask(AUTH, { title: 'x', description: 'y' })
+    await client.updateTask(AUTH, 'Zk40sD8vQe1YtN6uOa2f', { completed: true })
+    await client.deleteTask(AUTH, 'Zk40sD8vQe1YtN6uOa2f')
+
+    expect(go.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET /tasks',
+      'POST /tasks',
+      'PATCH /tasks/Zk40sD8vQe1YtN6uOa2f',
+      'DELETE /tasks/Zk40sD8vQe1YtN6uOa2f',
+    ])
+    expect(go.requests[1]!.json).toEqual({ title: 'x', description: 'y' })
+    expect(go.requests[2]!.json).toEqual({ completed: true })
+  })
+
+  it('nunca añade userId a la URL, la query ni el cuerpo', async () => {
+    go.reply(() => ({ status: 200, body: task }))
+    await client.listTasks(AUTH).catch(() => undefined)
+    await client.createTask(AUTH, { title: 'x' })
+    await client.updateTask(AUTH, 'abc', { title: 'y' })
+    await client.deleteTask(AUTH, 'abc').catch(() => undefined)
+
+    for (const request of go.requests) {
+      expect(request.url.toLowerCase()).not.toContain('userid')
+      expect(request.url).not.toContain('?')
+      expect(request.rawBody.toLowerCase()).not.toContain('userid')
+    }
+  })
+
+  it('codifica el id en la ruta', async () => {
+    go.reply(() => ({ status: 404, body: { code: 'task_not_found', message: 'x' } }))
+    await client.deleteTask(AUTH, '../admin')
+    expect(go.requests[0]!.url).toBe('/tasks/..%2Fadmin')
+  })
+})
+
+describe('validación de la respuesta contra tasks.yaml', () => {
+  it('devuelve estado y cuerpo de respuestas conformes, incluidos los errores declarados', async () => {
+    expect(await client.listTasks(AUTH)).toEqual({ status: 200, body: { items: [task] } })
+
+    go.reply(() => ({ status: 404, body: { code: 'task_not_found', message: 'tarea no encontrada' } }))
+    expect(await client.deleteTask(AUTH, 'abc')).toEqual({ status: 404, body: { code: 'task_not_found', message: 'tarea no encontrada' } })
+
+    go.reply(() => ({ status: 204 }))
+    expect(await client.deleteTask(AUTH, 'abc')).toEqual({ status: 204, body: undefined })
+  })
+
+  it.each([
+    ['campo extra (userId)', { status: 200, body: { items: [{ ...task, userId: 'u1' }] } }],
+    ['fecha inválida', { status: 200, body: { items: [{ ...task, createdAt: 'ayer' }] } }],
+    ['lista como arreglo desnudo', { status: 200, body: [task] }],
+    ['estado no declarado', { status: 418, body: { code: 'internal_error', message: 'x' } }],
+    ['404 en listTasks (no declarado)', { status: 404, body: { code: 'task_not_found', message: 'x' } }],
+    ['código de error desconocido', { status: 500, body: { code: 'boom', message: 'x' } }],
+    ['no es JSON', { status: 200, raw: '<html>', headers: { 'content-type': 'text/html' } }],
+    ['cuerpo vacío donde se espera JSON', { status: 200 }],
+    ['redirección', { status: 302, headers: { location: 'http://evil.example.com' } }],
+  ])('respuesta fuera de contrato (%s) es UpstreamUnavailableError', async (_name, reply) => {
+    go.reply(() => reply)
+    await expect(client.listTasks(AUTH)).rejects.toBeInstanceOf(UpstreamUnavailableError)
+  })
+})
+
+describe('fallos de red', () => {
+  it('Go que no responde a tiempo es UpstreamTimeoutError', async () => {
+    go.reply(() => ({ status: 200, body: { items: [] }, delayMs: 1500 }))
+    await expect(client.listTasks(AUTH)).rejects.toBeInstanceOf(UpstreamTimeoutError)
+  })
+
+  it('Go inaccesible es UpstreamUnavailableError', async () => {
+    const dead = createTasksClient({ baseUrl: 'http://127.0.0.1:1', timeoutMs: 400, validator })
+    await expect(dead.listTasks(AUTH)).rejects.toBeInstanceOf(UpstreamUnavailableError)
+  })
+})
