@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HttpResponse, http, type HttpHandler } from 'msw'
 import { parse } from 'yaml'
@@ -10,7 +11,7 @@ type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-exp
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'patch'] as const
 
 const spec: Json = parse(
-  readFileSync(fileURLToPath(new URL('../../../../../contracts/openapi/gateway.yaml', import.meta.url)), 'utf8'),
+  readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../contracts/openapi/gateway.yaml'), 'utf8'),
 )
 
 const resolveRef = (node: Json | undefined): Json | undefined => {
