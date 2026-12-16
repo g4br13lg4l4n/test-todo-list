@@ -22,7 +22,7 @@ Usa la estructura, el mapa de mensajes y la región de avisos de `tasks-list.md`
 ## Estructura
 - Cada tarea del listado tiene dos botones, a la derecha: "Editar" (icono `faPen`) y "Eliminar" (icono `faTrash`), construidos con `Button` e `Icon` de `@libs` (iconos de `@fortawesome/free-solid-svg-icons`, empaquetados). El icono es decorativo; el nombre accesible incluye el título como texto: "Editar tarea: <título>" y "Eliminar tarea: <título>".
 - **Edición en línea:** al pulsar "Editar", el elemento sustituye título y descripción por los campos "Título" y "Descripción (opcional)" (los mismos `Input` y `Textarea` de `task-create.md`) con los valores actuales, más los botones "Guardar" y "Cancelar".
-- **Confirmación de eliminación:** un diálogo modal accesible (`role="alertdialog"`, hace falta un componente `ConfirmDialog` en `@libs`, o `<dialog>` nativo) con el título de la tarea como texto, el aviso "Esta acción no se puede deshacer" y los botones "Cancelar" y "Eliminar".
+- **Confirmación de eliminación:** un diálogo modal accesible (`role="alertdialog"`) construido con el componente `Modal` de `@libs` definido en `layout-header.md` (que también sirve a la confirmación de cerrar sesión; cubre foco atrapado, Escape, click en el fondo y devolución del foco), con el título de la tarea como texto, el aviso "Esta acción no se puede deshacer" y los botones "Cancelar" y "Eliminar".
 - Los botones Editar y Eliminar, y todo lo que hay dentro del modo edición y del diálogo, detienen la propagación del evento para no disparar el toggle de completar (RF-07).
 - Sin textos de usuario como HTML: título y descripción, también dentro del diálogo y de los nombres accesibles, son siempre texto.
 
@@ -106,7 +106,7 @@ Sally (`bmad-agent-ux-designer`) no estuvo disponible. Preguntas para el usuario
 ## Preguntas abiertas
 Lo que bloquea la aprobación:
 1. **PA-1. Pérdida de lo no guardado ante un `401` con re-login.** Misma pregunta que PA-4 de `tasks-list.md`: el re-login recarga la página y se pierde la edición en curso. ¿Se acepta en la Fase 1?
-2. **PA-2. Confirmación con diálogo propio o `confirm()` nativo.** Se propone diálogo propio (requiere un componente nuevo en `libs`). ¿Se acepta?
+2. **PA-2. Confirmación con diálogo propio o `confirm()` nativo.** Se propone diálogo propio con el componente `Modal` de `@libs` (ya requerido por `layout-header.md`). ¿Se acepta?
 3. **PA-3. Una edición a la vez o varias.** Se propone permitir varias (S-2). ¿Se acepta?
 
 ## Trazabilidad

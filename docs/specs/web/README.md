@@ -4,12 +4,12 @@ Una spec por funcionalidad: `docs/specs/web/<feature>.md`. Es la fuente de verda
 
 ## Índice de specs
 
-Solo el usuario cambia el estado a `approved`. Las preguntas que bloquean cada aprobación están consolidadas, numeradas y con la recomendación del agente en [`PENDIENTE-USUARIO.md`](PENDIENTE-USUARIO.md).
+Solo el usuario cambia el estado a `approved`. Las specs de login y layout-header tienen todas sus decisiones cerradas por el usuario; las preguntas que siguen bloqueando la aprobación de las specs de tareas están consolidadas, numeradas y con la recomendación del agente en [`PENDIENTE-USUARIO.md`](PENDIENTE-USUARIO.md).
 
 | Spec | Épica | Estado | Requisitos | operationId | AC |
 |---|---|---|---|---|---|
-| [`login.md`](login.md) | E4 | `draft` | RF-01, RF-08, RNF-05, RNF-03 | startGoogleLogin, googleLoginCallback, exchangeToken, getMe | 28 |
-| [`layout-header.md`](layout-header.md) | E4 | `draft` | RF-02, RF-08, RNF-05, RNF-03 | getMe | 15 |
+| [`login.md`](login.md) | E4 | `draft` (sin preguntas abiertas; pendiente de aprobación del usuario) | RF-01, RF-08, RNF-05, RNF-03 | startGoogleLogin, googleLoginCallback, exchangeToken, getMe | 29 |
+| [`layout-header.md`](layout-header.md) | E4 | `draft` (sin preguntas abiertas; pendiente de aprobación del usuario) | RF-02, RF-08, RNF-05, RNF-03 | getMe | 20 |
 | [`tasks-list.md`](tasks-list.md) | E5 | `draft` | RF-03, RNF-03, RNF-05 | listTasks | 22 |
 | [`task-create.md`](task-create.md) | E5 | `draft` | RF-04, RF-03, RNF-03, RNF-05 | createTask | 25 |
 | [`task-edit-delete.md`](task-edit-delete.md) | E5 | `draft` | RF-05, RF-06, RNF-03, RNF-05 | updateTask, deleteTask | 30 |
