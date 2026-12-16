@@ -10,7 +10,7 @@ api: [getMe]
 ## Intención
 Una vez autenticado, el usuario ve en todas las pantallas un header con su nombre y su correo (de `GET /me`) y un botón para cerrar sesión. Cerrar sesión descarta el JWT en memoria y evita el re-login silencioso hasta que el usuario pulse el botón de Google (RF-08).
 
-Depende de `login.md` (sesión en memoria, política ante `401`, marca de logout). El listado de tareas (E5) se monta dentro del layout.
+Depende de `login.md` (sesión en memoria, política ante `401`, marca de logout). El listado de tareas (`tasks-list.md`, E5) se monta dentro del layout.
 
 ## Contrato
 - `GET /me` (`getMe`) devuelve solo `{ name, email }`. `name` nunca es vacío (el gateway usa la parte local del correo si Google no da nombre). No hay foto ni avatar: la spec no debe mostrar ni reservar espacio para una imagen de perfil.
@@ -40,7 +40,7 @@ Depende de `login.md` (sesión en memoria, política ante `401`, marca de logout
 - AC-06: THE SYSTEM SHALL NOT mostrar imagen, avatar ni foto de perfil en el header.
 - AC-07: WHEN `getMe` falla con un error distinto de `401`, THE SYSTEM SHALL mostrar "No se pudo cargar tu perfil" con la acción "Reintentar", mantener operativo "Cerrar sesión" y no mostrar el `message` del servidor.
 - AC-08: WHEN el usuario pulsa "Reintentar", THE SYSTEM SHALL volver a llamar a `GET /me` y mostrar el estado de carga.
-- AC-09: WHEN `getMe` responde `401`, THE SYSTEM SHALL delegar en la política ante `401` de `login.md` (descartar el JWT y, si procede, un único re-login silencioso) sin mostrar el error del header.
+- AC-09: WHEN `getMe` responde `401`, THE SYSTEM SHALL delegar en la política ante `401` de `login.md` (descartar el JWT y, si procede, un re-login silencioso con un máximo de 2 intentos consecutivos) sin mostrar el error del header.
 - AC-10: WHEN el usuario pulsa "Cerrar sesión", THE SYSTEM SHALL borrar el JWT de la variable de memoria, marcar el booleano de logout mediante `browser-storage.ts` y mostrar `/login`.
 - AC-11: WHEN el usuario pulsa "Cerrar sesión", THE SYSTEM SHALL NOT emitir ninguna petición de red (el logout es solo del cliente).
 - AC-12: WHEN el usuario cierra sesión, THE SYSTEM SHALL cancelar las consultas en curso y vaciar la caché de TanStack Query para que no queden datos del usuario anterior (nombre, correo, tareas).
@@ -69,7 +69,7 @@ Lo que bloquea la aprobación:
 1. **Correo en el header.** El handoff deja `name` obligatorio y `email` "si la spec lo pide". Esta spec lo pide (confirmado por el usuario: "name y email"). ¿Se mantiene en todas las resoluciones?
 2. **Confirmación de logout.** Se asume sin confirmación (RF-08 no la pide). ¿Se acepta?
 3. **Datos tras logout y "Atrás".** AC-12 y AC-13 vacían la caché y sustituyen el historial. ¿Es suficiente, o se requiere recargar la página al cerrar sesión?
-4. **Pestañas.** El logout solo aplica a la pestaña actual (el JWT está en memoria y la marca en `sessionStorage`, por pestaña). Ver pregunta 3 de `login.md`.
+4. **Pestañas.** El logout solo aplica a la pestaña actual (el JWT está en memoria y la marca en `sessionStorage`, por pestaña). Ver pregunta abierta 2 de `login.md`.
 
 ## Trazabilidad
 Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de organización. Usan MSW derivado de `gateway.yaml`.
