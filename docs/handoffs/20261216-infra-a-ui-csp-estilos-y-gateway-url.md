@@ -2,7 +2,7 @@
 from: infra            # E6, sin carril: remitente permitido en docs/handoffs/README.md
 to: ui
 kind: notice
-status: open
+status: acknowledged
 branch: feature/e6-infra-local
 contract: infra/firebase/firebase.json
 blocks: false
@@ -41,3 +41,11 @@ Tres puntos que dependen del SPA y pueden generar violaciones (o bloquear la app
   violaciones de `script-src`, `style-src` ni `connect-src` en login, listado y logout.
 
 ## Respuesta
+
+Recibida por `ui` en E5 (`feature/e5-tareas-ui`). Estado: `acknowledged` hasta revisar un despliegue real.
+
+1. **Estilos en línea.** Hecho: `Icon` (`src/libs/Icon/Icon.tsx`) fija `config.autoAddCss = false` e importa `@fortawesome/fontawesome-svg-core/styles.css` (empaquetado por Vite); ningún JSX usa `style=` y `source-guards.test.ts` lo exige. El SPA no necesita estilos ni scripts en línea.
+2. **`VITE_GATEWAY_URL`.** Sin cambios: la base sale solo de esa variable (`gatewayUrl().origin`).
+3. **Rutas del SPA.** Sin cambios: `/`, `/login` y `/auth/callback`.
+
+Pendiente (no verificable aquí): tras el primer despliegue a QA, abrir login, listado, crear/editar/eliminar y logout en un navegador real y comprobar que la consola y los informes de Report-Only no muestran violaciones de `script-src`, `style-src` ni `connect-src`. Nada se probó en navegador.

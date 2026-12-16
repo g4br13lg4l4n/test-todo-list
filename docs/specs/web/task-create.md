@@ -1,6 +1,6 @@
 ---
 feature: task-create
-status: approved              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-04, RF-03, RNF-03, RNF-05]
 api: [createTask]
 ---
@@ -100,17 +100,23 @@ Lo que bloquea la aprobación:
 2. **PA-2. Recorte de la descripción.** Se propone recortar los espacios laterales y omitirla si queda vacía. Alternativa: enviarla tal cual (solo omitir si es la cadena vacía). ¿Se acepta la propuesta?
 3. **PA-3. Limpiar el formulario al enviar.** Se propone limpiarlo al instante (optimista) y recuperar lo escrito si falla. Alternativa: limpiarlo solo tras el `201`. ¿Se acepta la propuesta?
 
-## Trazabilidad
-Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de organización. Usan MSW derivado de `gateway.yaml` (`contractResponse('createTask', { status, example })`).
+## Dudas de implementación (E5)
+Lo que la spec dejó abierto o ambiguo al implementarla. No se cambió el comportamiento de la spec: se anota la decisión tomada y el usuario la confirma o la corrige.
+- **D-1. `422` con el formulario ya ocupado.** AC-14 manda recuperar el contenido y marcar los campos; AC-19 manda no pisar lo que el usuario escribió mientras tanto. Si ambos chocan, implementado: no se pisa nada, no se marcan campos (el usuario está escribiendo otra tarea) y el fallo se explica con el mensaje genérico en la región de avisos.
+- **D-2. Fecha de la tarea optimista.** La tarea en "Guardando…" no muestra fecha (`createdAt` no existe hasta el `201`); muestra solo "Guardando…". La spec no lo dice.
+- **D-3.** Crear con la lista aún cargando o en error: ver D-2 de `tasks-list.md`.
 
-| AC | Requisito | operationId | Prueba (por escribir) |
+## Trazabilidad
+Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`contractResponse('createTask', { status, example })`).
+
+| AC | Requisito | operationId | Prueba |
 |---|---|---|---|
-| AC-01 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › campos y botón etiquetados, siempre visible |
-| AC-02 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › envío con Enter y con teclado |
+| AC-01 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › campos y botón etiquetados, sin esperar a la lista |
+| AC-02 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › Enter y teclado envían el formulario |
 | AC-03 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › título vacío no envía |
 | AC-04 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › título de más de 200 no envía |
 | AC-05 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › descripción de más de 2000 no envía |
-| AC-06 | RF-04 | createTask | `src/features/tasks/validation.test.ts` › longitud en puntos de código y recorte |
+| AC-06 | RF-04 | createTask | `src/features/tasks/validation.test.ts` › longitud en puntos de código y recorte; `src/features/tasks/TaskForm.test.tsx` › 200 emojis son válidos |
 | AC-07 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › el error se retira al corregir |
 | AC-08 | RF-04 | createTask | `src/features/tasks/TaskForm.test.tsx` › cuerpo con solo title y description válida |
 | AC-09 | RF-04 | createTask | `src/features/tasks/create-task.test.tsx` › aparece al instante y limpia el formulario |

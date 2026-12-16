@@ -30,19 +30,30 @@ describe('política ante 401 (login.md AC-22..AC-24, AC-26, AC-27, AC-29)', () =
     clearSession()
     vi.mocked(redirectTo).mockReset()
     server.use(...contractHandlers())
+    // La pantalla principal pide el listado al montarse; estas pruebas necesitan que ninguna operación autenticada responda 2xx.
+    server.use(http.get(`${CONTRACT_BASE_URL}/tasks`, () => new Promise(() => {})))
   })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(async () => {
+    // Un `startLogin` lanzado por la prueba que acaba puede seguir esperando el SHA-256 del `code_challenge`.
+    // Si termina ya en la prueba siguiente (cuyo `beforeEach` limpia la sesión y el mock), su `redirectTo`
+    // se contaría como una navegación de esa prueba: se espera aquí a que acabe.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    vi.restoreAllMocks()
+  })
 
   describe('qué hace con el 401', () => {
-    it('AC-22: descarta el JWT y cancela las consultas en curso', () => {
+    it('AC-22: descarta el JWT, cancela las consultas en curso y vacía la caché', () => {
       const queryClient = new QueryClient()
       const cancel = vi.spyOn(queryClient, 'cancelQueries')
+      queryClient.setQueryData(['tasks'], { items: [{ id: 't1' }] })
       setAccessToken(JWT, 900)
 
       handleUnauthorized(queryClient, JWT)
 
       expect(getAccessToken()).toBeNull()
       expect(cancel).toHaveBeenCalledTimes(1)
+      expect(queryClient.getQueryData(['tasks'])).toBeUndefined()
+      expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
     })
 
     it('AC-23: sin marca de logout, con el JWT caducado según el reloj local y menos de 2 intentos, navega a prompt=none y cuenta un intento', async () => {

@@ -66,6 +66,21 @@ describe('guardas del código de producción', () => {
   })
 })
 
+describe('CSP: style-src \'self\' (handoff infra-a-ui-csp-estilos-y-gateway-url)', () => {
+  it('ningún JSX usa el atributo style: los estilos son clases de Tailwind', () => {
+    const offenders = production.filter(({ text }) => /<[A-Za-z][^>]*\sstyle=/.test(text) || /\bstyle=\{/.test(text)).map(({ path }) => path)
+
+    expect(offenders).toEqual([])
+  })
+
+  it('Font Awesome desactiva la inyección de <style> y empaqueta su CSS con Vite', () => {
+    const icon = production.find(({ path }) => path === 'src/libs/Icon/Icon.tsx')
+
+    expect(icon?.text).toMatch(/config\.autoAddCss\s*=\s*false/)
+    expect(icon?.text).toContain("'@fortawesome/fontawesome-svg-core/styles.css'")
+  })
+})
+
 describe('CSP: script-src \'self\' (apps/web/AGENTS.md)', () => {
   const html = readFileSync(join(root, 'index.html'), 'utf8')
 

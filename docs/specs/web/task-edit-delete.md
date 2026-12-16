@@ -1,6 +1,6 @@
 ---
 feature: task-edit-delete
-status: approved              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-05, RF-06, RNF-03, RNF-05]
 api: [updateTask, deleteTask]
 ---
@@ -109,10 +109,18 @@ Lo que bloquea la aprobación:
 2. **PA-2. Confirmación con diálogo propio o `confirm()` nativo.** Se propone diálogo propio con el componente `Modal` de `@libs` (ya requerido por `layout-header.md`). ¿Se acepta?
 3. **PA-3. Una edición a la vez o varias.** Se propone permitir varias (S-2). ¿Se acepta?
 
-## Trazabilidad
-Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de organización. Usan MSW derivado de `gateway.yaml` (`contractResponse('updateTask' | 'deleteTask', { status, example })`).
+## Dudas de implementación (E5)
+Lo que la spec dejó abierto o ambiguo al implementarla. No se cambió el comportamiento de la spec: se anota la decisión tomada y el usuario la confirma o la corrige.
+- **D-1. Botones "no operables" durante una operación pendiente.** Implementado con `aria-disabled` y guarda en el manejador, no con `disabled`: AC-08 devuelve el foco al botón "Editar" mientras la tarea sigue en "Guardando", y un botón `disabled` no admite foco.
+- **D-2. Texto del diálogo de eliminar.** La spec pide el título de la tarea y el aviso "Esta acción no se puede deshacer", sin fijar la frase. Implementado: encabezado `¿Eliminar "<título>"?` y descripción "Esta acción no se puede deshacer".
+- **D-3. `422` de edición con un campo desconocido.** AC-11 solo cubre `title`/`description` (para crear, AC-15 de `task-create.md` manda el aviso genérico). Implementado igual que crear: restaura, reabre la edición con lo escrito y muestra el aviso genérico, sin errores de campo.
+- **D-4. Foco tras eliminar (AC-20).** El "siguiente" botón "Eliminar" salta las tareas con una operación en vuelo (en "Guardando…", con o sin `id`).
+- **D-5.** AC-27 y "se descarta la caché": resuelta, ver D-1 de `tasks-list.md`.
 
-| AC | Requisito | operationId | Prueba (por escribir) |
+## Trazabilidad
+Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`contractResponse('updateTask' | 'deleteTask', { status, example })`).
+
+| AC | Requisito | operationId | Prueba |
 |---|---|---|---|
 | AC-01 | RF-05 | — | `src/features/tasks/TaskItem.test.tsx` › botón Editar accesible |
 | AC-02 | RF-05 | — | `src/features/tasks/edit-task.test.tsx` › abre con los valores actuales y foco |
@@ -131,16 +139,16 @@ Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de or
 | AC-15 | RF-05 | updateTask | `src/features/tasks/edit-task.test.tsx` › 404 quita la tarea |
 | AC-16 | RF-06 | — | `src/features/tasks/TaskItem.test.tsx` › botón Eliminar accesible |
 | AC-17 | RF-06 | — | `src/features/tasks/delete-task.test.tsx` › diálogo de confirmación |
-| AC-18 | RF-06 | — | `src/features/tasks/delete-task.test.tsx` › cancelar sin petición |
+| AC-18 | RF-06 | — | `src/features/tasks/delete-task.test.tsx` › cancelar, Escape y click fuera sin petición |
 | AC-19 | RF-06 | deleteTask | `src/features/tasks/delete-task.test.tsx` › confirmar elimina al instante |
 | AC-20 | RF-06 | deleteTask | `src/features/tasks/delete-task.test.tsx` › gestión del foco |
 | AC-21 | RF-06 | deleteTask, listTasks | `src/features/tasks/delete-task.test.tsx` › 204 mantiene y reconcilia |
 | AC-22 | RF-06 | deleteTask | `src/features/tasks/delete-task.test.tsx` › 404 no revierte |
 | AC-23 | RF-06 | deleteTask | `src/features/tasks/delete-task.test.tsx` › errores restauran la posición |
 | AC-24 | RF-06 | deleteTask, listTasks | `src/features/tasks/delete-task.test.tsx` › 504 avisa y refresca |
-| AC-25 | RF-05, RF-06 | updateTask, deleteTask | `src/features/tasks/delete-task.test.tsx` y `edit-task.test.tsx` › sin reintento automático |
-| AC-26 | RF-07 | updateTask | `src/features/tasks/TaskItem.test.tsx` › editar y eliminar no alternan |
-| AC-27 | RF-08 | updateTask, deleteTask | `src/features/tasks/edit-task.test.tsx` y `delete-task.test.tsx` › 401 delega en la política |
-| AC-28 | RNF-05 | updateTask, deleteTask | `src/features/tasks/xss.test.tsx` › payload XSS como texto en edición, diálogo y nombres |
+| AC-25 | RF-05, RF-06 | updateTask, deleteTask | `src/features/tasks/delete-task.test.tsx` › sin reintento automático; `src/features/tasks/edit-task.test.tsx` › sin reintento automático |
+| AC-26 | RF-07 | updateTask | `src/features/tasks/TaskItem.test.tsx` › editar y eliminar no alternan; `src/features/tasks/toggle-task.test.tsx` › AC-02 y AC-03 |
+| AC-27 | RF-08 | updateTask, deleteTask | `src/features/tasks/edit-task.test.tsx` › 401 delega en la política; `src/features/tasks/delete-task.test.tsx` › 401 delega en la política |
+| AC-28 | RNF-05 | updateTask, deleteTask | `src/features/tasks/xss.test.tsx` › payload XSS como texto en edición, diálogo y nombres; `src/features/tasks/TaskItem.test.tsx` › nombres accesibles |
 | AC-29 | RNF-05 | updateTask, deleteTask | `src/features/tasks/no-persistence.test.tsx` › nada en el almacenamiento |
-| AC-30 | RF-05, RF-06 | updateTask, deleteTask | `src/features/tasks/pending-lock.test.tsx` › el rollback no toca otras tareas |
+| AC-30 | RF-05, RF-06 | updateTask, deleteTask | `src/features/tasks/pending-lock.test.tsx` › el rollback no toca otras tareas; `src/features/tasks/delete-task.test.tsx` › AC-30 |

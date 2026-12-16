@@ -36,3 +36,12 @@ Specs `login.md` y `layout-header.md` implementadas (ver su tabla de trazabilida
 - `src/features/layout/`: `AppLayout` (header y `<main>`), `UserMenu` (`getMe`, "Nombre | correo"), `LogoutControl` y `logout.ts` (marca de logout, cancelar y vaciar la caché de TanStack Query, descartar el JWT, `replace` a `/login`). Sin endpoint de logout: no hay petición.
 - `Modal` en `@libs`: genérico (foco inicial por `initialFocusRef`, foco atrapado, fondo `inert`, Escape, click fuera, devolución del foco, bloqueo de scroll, solo texto). Lo reutilizará la confirmación de eliminar de E5 con `role="alertdialog"`.
 - Rutas: `/login` y `/auth/callback` públicas; el resto cuelga de la ruta protegida (`ProtectedRoute`). Pruebas con `renderApp` (`src/test/render-app.tsx`): `VITE_GATEWAY_URL` se repone antes de cada prueba con el origen del contrato (`src/test/setup.ts`).
+
+## Implementación de E5 (tareas)
+
+Specs `tasks-list.md`, `task-create.md`, `task-edit-delete.md` y `task-toggle.md` implementadas (ver su tabla de trazabilidad). Sin dependencias nuevas.
+
+- `src/features/tasks/`: `TasksPage` (ruta `/`: formulario, región de avisos y lista), `TaskForm`, `TaskList`, `TaskItem` (alternar, editar y eliminar), `TaskEditForm`, `notice.tsx` (región de avisos común), `messages.ts` (mapa de mensajes por `code`), `validation.ts` (puntos de código), `format-date.ts`, `tasks-api.ts` (consulta de la lista y errores de escritura) y `task-mutations.ts` (crear, actualizar y eliminar).
+- Actualización optimista sin copias de la caché: la lista que se pinta (`use-display-tasks.ts`) es la caché de `['tasks']` más las mutaciones pendientes leídas con `useMutationState`. Al terminar una mutación, bien o mal, deja de aplicarse sola: el rollback de una tarea nunca toca a las demás. Crear refresca `listTasks` siempre (salvo con `401`); editar, alternar y eliminar, al confirmarse y ante `404` o `504`.
+- `libs`: `Textarea` y `Alert` (aviso `role="alert"` o `role="status"` con botón de cierre); `Input` acepta `ref`. `Icon` fija `config.autoAddCss = false` e importa el CSS de Font Awesome (CSP `style-src 'self'`); ningún JSX usa `style=` (guarda en `source-guards.test.ts`).
+- Pruebas: `src/test/tasks-backend.ts` es un servicio de tareas con estado montado sobre las rutas del contrato (`contractRoute`, `contractJson`); cada prueba puede retener o sustituir la respuesta de una operación.

@@ -13,7 +13,7 @@ import {
 } from './session'
 
 /**
- * Política ante `401` (login.md): descarta el JWT y cancela las consultas en curso. Intenta el re-login
+ * Política ante `401` (login.md): descarta el JWT, cancela las consultas en curso y vacía la caché. Intenta el re-login
  * silencioso solo si no hay marca de logout, el JWT descartado ya había caducado según el reloj local
  * (o no había JWT) y hay menos de 2 intentos consecutivos; si no, muestra el login con "Tu sesión no
  * es válida" (sin bucle de redirecciones).
@@ -28,6 +28,7 @@ export function handleUnauthorized(queryClient: QueryClient, usedToken: string |
 
   const { expired } = discardAccessToken()
   void queryClient.cancelQueries()
+  queryClient.clear()
 
   const attempts = getSilentAttempts()
   if (!isLoggedOut() && expired && attempts < MAX_SILENT_ATTEMPTS) {

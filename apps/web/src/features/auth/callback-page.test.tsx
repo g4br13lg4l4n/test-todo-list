@@ -293,7 +293,8 @@ describe('callback /auth/callback (login.md AC-09..AC-18, AC-29)', () => {
     const { state } = savedLogin(1)
     tokenSpy()
     // El contador se conserva en memoria hasta que una operación autenticada responda 2xx (AC-27).
-    server.use(http.get(`${CONTRACT_BASE_URL}/me`, () => new Promise(() => {})))
+    // Ni /me ni el listado de tareas (que la pantalla principal pide al llegar) responden.
+    server.use(http.get(`${CONTRACT_BASE_URL}/me`, () => new Promise(() => {})), http.get(`${CONTRACT_BASE_URL}/tasks`, () => new Promise(() => {})))
 
     renderApp({ path: '/auth/callback', hash: `#code=${CODE}&state=${state}` })
 

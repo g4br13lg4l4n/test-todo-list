@@ -146,12 +146,13 @@ describe('cerrar sesión con confirmación (layout-header.md AC-10..AC-20)', () 
     server.use(http.get(`${CONTRACT_BASE_URL}/tasks`, () => new Promise(() => {})))
     const { queryClient } = renderApp({ path: '/' })
     await screen.findByText('Ada Lovelace')
-    queryClient.setQueryData(['tasks'], { items: [{ id: 'x', title: 'privada' }] })
+    queryClient.setQueryData(['tasks'], [{ id: 'x', title: 'privada', completed: false, createdAt: '2026-12-16T09:00:00Z', updatedAt: '2026-12-16T09:00:00Z' }])
     void queryClient.fetchQuery({
       queryKey: ['en-curso'],
       queryFn: ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('cancelada')))),
     }).catch(() => {})
-    expect(queryClient.isFetching()).toBe(1)
+    // El listado de tareas de la pantalla principal sigue en vuelo, además de la consulta de la prueba.
+    expect(queryClient.isFetching()).toBe(2)
     await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
 
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cerrar sesión' }))
