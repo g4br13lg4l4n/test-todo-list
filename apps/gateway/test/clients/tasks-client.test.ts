@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createTasksClient, UpstreamTimeoutError, UpstreamUnavailableError, type TasksClient } from '../../src/clients/tasks-client.js'
 import { ContractValidator } from '../../src/contract/validator.js'
 import { contractPath, loadOpenApi } from '../../src/contract/spec.js'
-import { startFakeGo, type FakeGo } from '../helpers/fake-go.js'
+import { startFakeGo, type FakeGo, type FakeReply, type RecordedRequest } from '../helpers/fake-go.js'
 
 const task = {
   id: '7Hq2mXa9PzRtLw3KbN1c',
@@ -12,6 +12,14 @@ const task = {
   updatedAt: '2026-12-16T09:00:00Z',
 }
 const AUTH = 'Bearer aaa.bbb.ccc'
+
+/** Respuesta conforme a tasks.yaml para cada operación. */
+const conformant = (request: RecordedRequest): FakeReply => {
+  if (request.method === 'DELETE') return { status: 204 }
+  if (request.method === 'POST') return { status: 201, body: task }
+  if (request.method === 'PATCH') return { status: 200, body: task }
+  return { status: 200, body: { items: [task] } }
+}
 
 let go: FakeGo
 let client: TasksClient
@@ -24,7 +32,7 @@ beforeAll(async () => {
 afterAll(async () => go.close())
 beforeEach(() => {
   go.requests.length = 0
-  go.reply(() => ({ status: 200, body: { items: [task] } }))
+  go.reply(conformant)
 })
 
 describe('reenvío hacia Go', () => {
@@ -45,7 +53,6 @@ describe('reenvío hacia Go', () => {
   })
 
   it('usa las rutas y métodos de tasks.yaml', async () => {
-    go.reply((request) => ({ status: request.method === 'DELETE' ? 204 : request.method === 'POST' ? 201 : 200, body: request.method === 'DELETE' ? undefined : request.url === '/tasks' && request.method === 'GET' ? { items: [] } : task }))
     await client.listTasks(AUTH)
     await client.createTask(AUTH, { title: 'x', description: 'y' })
     await client.updateTask(AUTH, 'Zk40sD8vQe1YtN6uOa2f', { completed: true })
@@ -62,11 +69,10 @@ describe('reenvío hacia Go', () => {
   })
 
   it('nunca añade userId a la URL, la query ni el cuerpo', async () => {
-    go.reply(() => ({ status: 200, body: task }))
-    await client.listTasks(AUTH).catch(() => undefined)
+    await client.listTasks(AUTH)
     await client.createTask(AUTH, { title: 'x' })
     await client.updateTask(AUTH, 'abc', { title: 'y' })
-    await client.deleteTask(AUTH, 'abc').catch(() => undefined)
+    await client.deleteTask(AUTH, 'abc')
 
     for (const request of go.requests) {
       expect(request.url.toLowerCase()).not.toContain('userid')
