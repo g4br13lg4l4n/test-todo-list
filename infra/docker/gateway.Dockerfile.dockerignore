@@ -1,0 +1,14 @@
+# Solo hace falta el gateway y los contratos (ver gateway.Dockerfile). BuildKit usa este archivo por su nombre.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/gateway/**
+!apps/web/package.json
+!contracts/openapi/**
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
