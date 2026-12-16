@@ -1,0 +1,496 @@
+openapi: 3.1.0
+
+info:
+  title: Tasks service (contrato interno gateway a go)
+  version: 1.0.0
+  summary: API interna del servicio Tasks, consumida solo por el gateway.
+  description: |
+    Contrato **interno** del servicio Go `services/tasks`. Lo consume el gateway
+    (`apps/gateway`) y nunca el SPA directamente. Es la fuente de verdad de la
+    API de tareas (RNF-04): el contrato cambia antes que el código y cada cambio
+    viaja con un handoff `notice` a `gateway` (`docs/handoffs/`).
+
+    Cubre RF-03 (listar), RF-04 (crear), RF-05 (editar), RF-06 (eliminar) y
+    RF-07 (completar y descompletar) del análisis de requerimientos.
+
+    ## Identidad y aislamiento por usuario
+
+    Toda operación exige `Authorization: Bearer <JWT>` (ver el esquema
+    `bearerAuth`). El identificador del usuario (`userId`) es el claim `sub` del
+    JWT ya verificado. **No existe como parámetro de ruta, de query ni campo de
+    ningún cuerpo**: cada lectura y escritura se acota a ese usuario en
+    `users/{userId}/tasks/{id}`, de modo que una tarea ajena es indistinguible de
+    una inexistente (ver `404`).
+
+    ## Convenciones
+
+    - Cuerpos de petición y respuesta en `application/json; charset=utf-8`.
+    - Los cuerpos de entrada rechazan campos desconocidos
+      (`additionalProperties: false`) y los de salida nunca contienen secretos
+      ni datos de otro usuario.
+    - Fechas en RFC 3339 / `date-time`, siempre UTC.
+    - Todos los errores usan el esquema `Error` con un `code` estable que el
+      gateway puede traducir o reenviar.
+    - El servicio no establece cookies ni gestiona sesión (ADR 0001): no hay
+      `Set-Cookie` en ninguna respuesta ni se lee ninguna cookie.
+
+servers:
+  - url: http://localhost:8080
+    description: Desarrollo local (`go run`), sin TLS.
+  - url: https://{host}
+    description: Cloud Run por ambiente. Solo invocable por el gateway.
+    variables:
+      host:
+        default: tasks.qa.internal
+        description: Host del servicio Tasks en el ambiente (qa, y prod en Fase 2).
+
+tags:
+  - name: Tasks
+    description: Tareas personales del usuario autenticado (CRUD y completado).
+
+security:
+  - bearerAuth: []
+
+paths:
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [Tasks]
+      summary: Listar las tareas del usuario
+      description: |
+        Devuelve todas las tareas del usuario autenticado (RF-03), de la más
+        reciente a la más antigua por `createdAt`. Una lista vacía responde
+        `200` con `items: []`, no `404`. Solo se devuelven tareas de
+        `users/{sub}/tasks`; no hay paginación en la Fase 1.
+      responses:
+        '200':
+          description: Tareas del usuario, posiblemente vacías.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskList'
+              examples:
+                conTareas:
+                  summary: Dos tareas, una completada
+                  value:
+                    items:
+                      - id: 7Hq2mXa9PzRtLw3KbN1c
+                        title: Comprar leche
+                        description: Entera, 2 litros
+                        completed: true
+                        completedAt: '2026-12-16T15:04:05Z'
+                        createdAt: '2026-12-16T09:00:00Z'
+                        updatedAt: '2026-12-16T15:04:05Z'
+                      - id: Zk40sD8vQe1YtN6uOa2f
+                        title: Pagar la luz
+                        completed: false
+                        createdAt: '2026-12-15T18:30:00Z'
+                        updatedAt: '2026-12-15T18:30:00Z'
+                vacia:
+                  summary: Usuario sin tareas
+                  value:
+                    items: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      operationId: createTask
+      tags: [Tasks]
+      summary: Crear una tarea
+      description: |
+        Crea una tarea para el usuario autenticado (RF-04). El servicio asigna
+        `id`, `createdAt` y `updatedAt`, y la crea con `completed: false`. El
+        `title` se recorta de espacios laterales antes de validar su longitud;
+        una `description` vacía equivale a no enviarla.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+            examples:
+              minima:
+                summary: Solo título
+                value:
+                  title: Comprar leche
+              completa:
+                summary: Título y descripción
+                value:
+                  title: Comprar leche
+                  description: Entera, 2 litros
+      responses:
+        '201':
+          description: Tarea creada. Devuelve el recurso completo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                creada:
+                  value:
+                    id: 7Hq2mXa9PzRtLw3KbN1c
+                    title: Comprar leche
+                    description: Entera, 2 litros
+                    completed: false
+                    createdAt: '2026-12-16T09:00:00Z'
+                    updatedAt: '2026-12-16T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+
+    patch:
+      operationId: updateTask
+      tags: [Tasks]
+      summary: Editar o alternar el estado de una tarea
+      description: |
+        Actualización parcial de una tarea del usuario autenticado. Cubre
+        RF-05 (editar `title` y `description`) y RF-07 (alternar `completed`);
+        el cuerpo lleva uno o más de esos campos y los omitidos no cambian.
+
+        - `completed: true` fija `completedAt` a la hora actual del servidor si
+          aún no estaba completada; `completed: false` borra `completedAt`.
+          Repetir el valor actual es idempotente y no cambia `completedAt`.
+        - `description: null` elimina la descripción.
+        - `updatedAt` se refresca en cada cambio efectivo.
+        - `id`, `createdAt`, `updatedAt` y `completedAt` no se pueden enviar:
+          son campos de solo lectura y se rechazan como campo desconocido.
+
+        Si la tarea no existe o pertenece a otro usuario responde `404`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskRequest'
+            examples:
+              alternar:
+                summary: Marcar como completada (click sobre el elemento)
+                value:
+                  completed: true
+              editar:
+                summary: Cambiar título y quitar la descripción
+                value:
+                  title: Comprar leche y pan
+                  description: null
+      responses:
+        '200':
+          description: Tarea actualizada. Devuelve el recurso completo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                completada:
+                  value:
+                    id: 7Hq2mXa9PzRtLw3KbN1c
+                    title: Comprar leche
+                    completed: true
+                    completedAt: '2026-12-16T15:04:05Z'
+                    createdAt: '2026-12-16T09:00:00Z'
+                    updatedAt: '2026-12-16T15:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      operationId: deleteTask
+      tags: [Tasks]
+      summary: Eliminar una tarea
+      description: |
+        Elimina de forma **física** e irreversible una tarea del usuario
+        autenticado (RF-06). La confirmación al usuario es responsabilidad del
+        SPA. La operación no es idempotente a nivel de respuesta: repetirla
+        sobre una tarea ya eliminada devuelve `404`. Si la tarea no existe o
+        pertenece a otro usuario responde `404`.
+      responses:
+        '204':
+          description: Tarea eliminada. Sin cuerpo.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT de acceso emitido por el gateway (ADR 0001) y reenviado tal cual en
+        `Authorization: Bearer <JWT>`; el gateway no lo reinterpreta.
+
+        El servicio lo verifica en **cada** petición con la clave pública del
+        gateway, obtenida de su JWKS (`/.well-known/jwks.json`) y cacheada con
+        rotación por `kid`:
+
+        - Algoritmo fijado a **ES256**; `none` y cualquier otro `alg` se
+          rechazan, sin importar lo que declare la cabecera del token.
+        - Se validan `iss` y `aud` contra los valores configurados del
+          servicio, y `exp` (y `nbf` si viene) con una tolerancia de reloj
+          pequeña.
+        - `sub` es el `userId` de Firestore (`users/{sub}`). Un `sub` ausente o
+          vacío invalida el token.
+
+        Un token ausente, malformado, con firma inválida o expirado produce
+        `401` con `code: unauthorized`. No hay `403`: un usuario válido solo
+        puede ver sus propias tareas y lo demás es `404`.
+
+  parameters:
+    TaskId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Identificador de la tarea dentro de `users/{sub}/tasks`, el `id` que
+        devolvió `createTask`. Un valor con otro formato produce `400`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: '^[A-Za-z0-9_-]+$'
+      example: 7Hq2mXa9PzRtLw3KbN1c
+
+  schemas:
+    Task:
+      type: object
+      description: Tarea personal de un usuario. Nunca incluye el `userId`.
+      additionalProperties: false
+      required: [id, title, completed, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          readOnly: true
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Identificador asignado por el servicio.
+          examples: [7Hq2mXa9PzRtLw3KbN1c]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Título de la tarea; obligatorio, 1 a 200 caracteres tras recortar espacios.
+          examples: [Comprar leche]
+        description:
+          type: string
+          maxLength: 2000
+          description: Descripción opcional, hasta 2000 caracteres. Se omite cuando no hay descripción.
+          examples: [Entera, 2 litros]
+        completed:
+          type: boolean
+          description: Si la tarea está completada.
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          readOnly: true
+          description: |
+            Momento en que se completó, en UTC. Se omite o es `null` mientras
+            `completed` es `false`; el consumidor debe tratar ambos casos igual.
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Momento de creación, en UTC.
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Momento de la última modificación, en UTC.
+
+    TaskList:
+      type: object
+      description: Respuesta de la lista de tareas.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Tareas del usuario, de la más reciente a la más antigua.
+          items:
+            $ref: '#/components/schemas/Task'
+
+    CreateTaskRequest:
+      type: object
+      description: Cuerpo de `createTask`. No admite `userId` ni campos de solo lectura.
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Título de la tarea; obligatorio, 1 a 200 caracteres tras recortar espacios.
+        description:
+          type: string
+          maxLength: 2000
+          description: Descripción opcional, hasta 2000 caracteres.
+
+    UpdateTaskRequest:
+      type: object
+      description: |
+        Cuerpo de `updateTask`: al menos uno de los campos. No admite `userId`
+        ni campos de solo lectura.
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Nuevo título, 1 a 200 caracteres tras recortar espacios.
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+          description: Nueva descripción, hasta 2000 caracteres; `null` la elimina.
+        completed:
+          type: boolean
+          description: Nuevo estado de completado (alternar con click).
+
+    Error:
+      type: object
+      description: Formato común de todas las respuestas de error.
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            Código estable y legible por máquina; el gateway puede apoyarse en
+            él. Nuevos códigos solo se añaden con un handoff `notice`.
+
+            - `invalid_request`: petición malformada (JSON inválido, `id` con
+              formato incorrecto, campo desconocido, tipo equivocado).
+            - `unauthorized`: JWT ausente o inválido.
+            - `task_not_found`: la tarea no existe o es de otro usuario.
+            - `validation_failed`: el cuerpo es válido en forma pero incumple
+              una regla (título vacío o demasiado largo, cuerpo de
+              actualización sin campos).
+            - `internal_error`: fallo interno del servicio o de Firestore.
+          enum:
+            - invalid_request
+            - unauthorized
+            - task_not_found
+            - validation_failed
+            - internal_error
+        message:
+          type: string
+          description: |
+            Descripción breve para logs y depuración. No es estable ni debe
+            mostrarse al usuario final; nunca revela datos de otro usuario ni
+            detalles internos.
+        details:
+          type: array
+          description: Errores por campo; solo presente con `validation_failed`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                description: Campo del cuerpo que incumple la regla.
+              message:
+                type: string
+                description: Regla incumplida, en texto breve.
+
+  responses:
+    BadRequest:
+      description: |
+        Petición malformada (`invalid_request`): JSON inválido, `id` con
+        formato incorrecto, campo desconocido o de tipo equivocado.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            campoDesconocido:
+              value:
+                code: invalid_request
+                message: 'campo desconocido: userId'
+    Unauthorized:
+      description: |
+        JWT ausente, malformado, con firma o algoritmo inválidos, de otro
+        emisor o audiencia, o expirado (`unauthorized`).
+      headers:
+        WWW-Authenticate:
+          description: Siempre `Bearer`, según RFC 6750.
+          schema:
+            type: string
+            examples: [Bearer]
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            expirado:
+              value:
+                code: unauthorized
+                message: token expirado
+    NotFound:
+      description: |
+        La tarea no existe o pertenece a otro usuario (`task_not_found`). Ambos
+        casos son indistinguibles a propósito para no revelar la existencia de
+        tareas ajenas.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            noEncontrada:
+              value:
+                code: task_not_found
+                message: tarea no encontrada
+    ValidationFailed:
+      description: |
+        El cuerpo incumple una regla de dominio (`validation_failed`): título
+        vacío o de más de 200 caracteres, descripción de más de 2000, o cuerpo
+        de actualización sin campos. `details` indica el campo.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            tituloVacio:
+              value:
+                code: validation_failed
+                message: datos inválidos
+                details:
+                  - field: title
+                    message: es obligatorio
+    InternalError:
+      description: |
+        Fallo interno del servicio o de Firestore (`internal_error`). El
+        gateway puede reintentar las lecturas; las escrituras no son seguras de
+        reintentar a ciegas.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            interno:
+              value:
+                code: internal_error
+                message: error interno
