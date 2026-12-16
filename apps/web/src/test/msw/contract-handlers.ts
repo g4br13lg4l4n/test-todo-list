@@ -107,3 +107,19 @@ export function contractResponse(operationId: string, options: ContractResponseO
 export function contractHandlers(): HttpHandler[] {
   return contractOperations.map((operation) => contractResponse(operation.operationId))
 }
+
+/** Estado y cuerpo JSON de una respuesta documentada en el contrato (para handlers con lógica propia en los tests). */
+export function contractJson(operationId: string, options: ContractResponseOptions = {}): { status: number; body: unknown } {
+  const operation = findOperation(operationId)
+  const status = options.status ?? defaultStatus(operation)
+  const response = resolveRef(operation.responses[String(status)])
+  if (!response) throw new Error(`${operationId}: el contrato no documenta la respuesta ${status}`)
+  const content = response.content?.['application/json'] as Json | undefined
+  return { status, body: content ? pickExample(content, options.example, `${operationId} ${status}`) : undefined }
+}
+
+/** Una operación del contrato como handler con resolver propio (ruta y método salen del contrato). */
+export function contractRoute(operationId: string, resolver: Parameters<typeof http.get>[1]): HttpHandler {
+  const operation = findOperation(operationId)
+  return http[operation.method](`${CONTRACT_BASE_URL}${operation.mswPath}`, resolver)
+}

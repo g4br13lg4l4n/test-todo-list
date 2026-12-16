@@ -30,6 +30,8 @@ describe('política ante 401 (login.md AC-22..AC-24, AC-26, AC-27, AC-29)', () =
     clearSession()
     vi.mocked(redirectTo).mockReset()
     server.use(...contractHandlers())
+    // La pantalla principal pide el listado al montarse; estas pruebas necesitan que ninguna operación autenticada responda 2xx.
+    server.use(http.get(`${CONTRACT_BASE_URL}/tasks`, () => new Promise(() => {})))
   })
   afterEach(() => vi.restoreAllMocks())
 

@@ -10,6 +10,7 @@ import { CallbackPage } from '../features/auth/CallbackPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ProtectedRoute } from '../features/auth/ProtectedRoute'
 import { AppLayout } from '../features/layout/AppLayout'
+import { TasksPage } from '../features/tasks/TasksPage'
 
 // Árbol por código (sin generador de rutas). `/login` y `/auth/callback` son públicas; el resto
 // cuelga de la ruta protegida, que exige el JWT en memoria (login.md).
@@ -31,8 +32,7 @@ const protectedRoute = createRoute({
   ),
 })
 
-// El contenido (listado de tareas) llega con las specs de E5.
-const indexRoute = createRoute({ getParentRoute: () => protectedRoute, path: '/', component: () => null })
+const indexRoute = createRoute({ getParentRoute: () => protectedRoute, path: '/', component: TasksPage })
 
 const routeTree = rootRoute.addChildren([loginRoute, callbackRoute, protectedRoute.addChildren([indexRoute])])
 
