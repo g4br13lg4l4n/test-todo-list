@@ -26,9 +26,9 @@ Aplicación web de lista de tareas (SPA) organizada como **monorepo**. Los usuar
 
 ```
 Navegador (SPA React/Vite)
-   │  HTTPS + cookies httpOnly
+   │  HTTPS + JWT (Authorization: Bearer)
    ▼
-API Gateway — Node/Express   (OIDC Google, sesión/refresh, CSRF, validación OpenAPI)
+API Gateway — Node/Express   (OIDC Google, emisión JWT + JWKS, validación OpenAPI)
    │  REST (OpenAPI)
    ▼
 Servicio Tasks — Go          (domain → application → ports → adapters)
@@ -52,8 +52,8 @@ docs/             Análisis y decisiones
 
 ## Seguridad
 
-- SSO con Google, access token corto y refresh token con rotación.
-- Sesión en cookies `httpOnly` (más `Secure` y `SameSite`); validación obligatoria en QA.
+- SSO con Google; JWT de acceso corto (≈15 min) guardado solo en memoria, sin cookies ni refresh token ([ADR 0001](docs/adr/0001-jwt-en-memoria.md)).
+- Defensa anti-XSS: CSP estricta (`script-src 'self'`, `connect-src` solo al gateway), datos de usuario como texto y validación contra OpenAPI; validación obligatoria en QA.
 - **Fase 2:** límite de intentos de login por IP y pipeline de escaneo de vulnerabilidades en dependencias.
 
 ## Ambientes
@@ -78,3 +78,4 @@ docs/             Análisis y decisiones
 
 - [Análisis de requerimientos](docs/analisis-requerimientos.md)
 - [Requerimientos originales](docs/requeriments.md)
+- [Lineamientos para agentes de IA](AGENTS.md) (carriles `go`, `gateway`, `ui`; coordinación en [docs/handoffs](docs/handoffs/README.md); specs de UI en [docs/specs/web](docs/specs/web/README.md))
