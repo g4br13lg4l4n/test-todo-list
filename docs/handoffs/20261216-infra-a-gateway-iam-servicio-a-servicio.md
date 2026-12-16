@@ -1,8 +1,8 @@
 ---
-from: infra            # E6, parte local; carril sin dueño (no está en la lista ui|gateway|go de README.md)
+from: infra            # E6, sin carril: remitente permitido en docs/handoffs/README.md
 to: gateway
 kind: notice
-status: open
+status: done
 branch: feature/e6-infra-local
 contract: apps/gateway/src/clients/tasks-client.ts
 blocks: false
@@ -26,3 +26,5 @@ se abrirá una nota concreta. El workflow de despliegue no fija ninguna polític
 Nada hasta que exista el ADR. No añadir ID tokens ni cabeceras nuevas al cliente de `tasks` por anticipado.
 
 ## Respuesta
+
+Sustituida por la nota `docs/handoffs/20261216-go-a-gateway-id-token-cloud-run.md`: el ADR 0002 (aceptado por el usuario el 2026-12-16, opción A) cerró la decisión y esa nota contiene las acciones concretas para el gateway. Esta nota era solo informativa y queda cerrada.

@@ -129,7 +129,8 @@ No hay ningún secreto en GitHub: la autenticación es Workload Identity Federat
 | `TASKS_SERVICE_URL` | si | URL del Cloud Run de tasks |
 | `SPA_PUBLIC_URL` | si | origen del SPA, sin barra final (`SPA_ORIGIN` de CORS; callback = `<origen>/auth/callback`) |
 | `GOOGLE_CLIENT_ID` | si | id del cliente OAuth (no es secreto) |
-| `GATEWAY_RUNTIME_SERVICE_ACCOUNT`, `TASKS_RUNTIME_SERVICE_ACCOUNT` | no | cuentas de ejecución de cada servicio |
+| `GATEWAY_RUNTIME_SERVICE_ACCOUNT` | **sí** (ADR 0002) | cuenta de ejecución del gateway; es el único invocador de tasks |
+| `TASKS_RUNTIME_SERVICE_ACCOUNT` | no | cuenta de ejecución de tasks |
 | `CSP_ENFORCE` | no | `true` para enforce |
 | `FIREBASE_TOOLS_VERSION` | no | versión mayor de `firebase-tools` (por defecto `14`) |
 
@@ -219,20 +220,24 @@ Notas: `roles/run.admin` y `firebasehosting.admin` son amplios; afinarlos cuando
 Firebase Hosting con ADC de WIF puede exigir roles adicionales del sitio; se ajustará en el primer despliegue.
 La invocación del Cloud Run de tasks (quién puede llamarlo) **no** está en esta lista: ver la sección siguiente.
 
-## Pendiente del ADR de IAM servicio a servicio
+## IAM servicio a servicio (ADR 0002, opción A)
 
-El análisis (§4) y el ADR 0001 piden que Go solo sea invocable por el gateway mediante IAM de Cloud Run. Eso
-choca con el diseño actual: el gateway reenvía a Go el `Authorization: Bearer <JWT del usuario>` sin tocarlo
-(Go lo verifica con el JWKS), pero Cloud Run valida el ID token de Google precisamente en `Authorization`. La
-salida candidata es enviar el ID token del gateway en `X-Serverless-Authorization` y dejar `Authorization`
-intacto.
+Decidido en [`docs/adr/0002-autenticacion-servicio-a-servicio.md`](../docs/adr/0002-autenticacion-servicio-a-servicio.md):
+el Cloud Run de tasks es **privado** y solo la cuenta de servicio del gateway tiene `roles/run.invoker`.
 
-**No se ha implementado ni decidido nada.** Queda para un ADR con Winston, que debe cerrar: mecanismo
-(cabecera, quién obtiene el ID token y con qué audiencia), cuenta de servicio del gateway con
-`roles/run.invoker` sobre tasks, y si tasks usa `--no-allow-unauthenticated`. Mientras tanto `deploy-qa.yml`
-no pasa ningún flag de invocación pública o privada a ningún servicio y el gateway no añade cabeceras nuevas
-(nota `docs/handoffs/20261216-infra-a-gateway-iam-servicio-a-servicio.md`). Consecuencia práctica: hasta el ADR,
-el gateway no podrá llamar a un tasks privado; el primer despliegue completo depende de esa decisión.
+Qué hace `deploy-qa.yml`:
+- Despliega tasks con `--no-allow-unauthenticated` y le da `roles/run.invoker` únicamente a
+  `GATEWAY_RUNTIME_SERVICE_ACCOUNT` (variable del repositorio, ahora obligatoria).
+- Despliega el gateway con `--allow-unauthenticated` (lo llama el SPA) y `GO_SERVICE_AUTH=cloudrun-iam`.
+- No toca ninguna cabecera: el ID token y `X-Serverless-Authorization` los gestiona el gateway.
+
+Requisitos y avisos:
+- La cuenta que despliega (`GCP_SERVICE_ACCOUNT`) necesita permiso para cambiar la IAM del servicio
+  (`roles/run.admin` la incluye). Afinar cuando el despliegue funcione.
+- **Orden:** el gateway debe implementar `GO_SERVICE_AUTH` (nota `docs/handoffs/20261216-go-a-gateway-id-token-cloud-run.md`)
+  antes del primer despliegue real. Con tasks privado y un gateway que aún no envía el ID token, QA responde 502.
+- **A confirmar en el primer despliegue** (de memoria, sin verificar contra la documentación): que Cloud Run
+  valide `X-Serverless-Authorization` con `Authorization` ocupada. Las cuatro comprobaciones están en el ADR 0002.
 
 ## Supuestos de esta entrega
 

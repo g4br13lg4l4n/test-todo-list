@@ -1,5 +1,5 @@
 ---
-from: infra            # E6, parte local; carril sin dueño (no está en la lista ui|gateway|go de README.md)
+from: infra            # E6, sin carril: remitente permitido en docs/handoffs/README.md
 to: ui
 kind: notice
 status: open
