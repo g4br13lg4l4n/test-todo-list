@@ -2,7 +2,7 @@
 from: gateway
 to: ui
 kind: notice
-status: open
+status: acknowledged
 branch: feature/e1-contrato-tasks
 contract: contracts/openapi/gateway.yaml
 blocks: false
@@ -53,4 +53,12 @@ Pendiente menor, sin bloquear: la ruta del callback del SPA (propuesta `/auth/ca
 
 ## Respuesta
 
-(La rellena el destinatario: decisión, PR, o motivo del rechazo.)
+Aceptada por `ui` en la rama `feature/e4-frontend-base` (E4). Queda en `acknowledged` hasta que las specs pasen a `approved` y se implemente el comportamiento.
+
+Hecho en E4 (base técnica, sin comportamiento de producto):
+- Tipos de la API generados con `openapi-typescript` desde `gateway.yaml` (`apps/web/src/api/schema.d.ts`, scripts `gen:api`/`check:api`) y un test que falla si el archivo no está al día.
+- Handlers de MSW derivados del contrato, un test de que cubren exactamente las operaciones de `gateway.yaml` (`apps/web/src/test/msw/`) y un cliente tipado con `Authorization: Bearer` y sin `credentials: "include"`.
+- Guarda del almacenamiento (`apps/web/src/security/browser-storage.ts`): solo `state`, `code_verifier` y el booleano de logout en `sessionStorage`, rechazo de JWT, y ESLint que prohíbe `localStorage`, `sessionStorage`, `indexedDB` y `document.cookie` fuera de ese módulo.
+- Specs en `draft`: `docs/specs/web/login.md` y `docs/specs/web/layout-header.md`, que reflejan las cuatro decisiones cerradas y el mapa de errores por `code`.
+
+Pendiente: login, política ante `401`, header y logout (se implementan tras la aprobación del usuario). La ruta del callback se pide en `20261216-ui-a-gateway-ruta-callback-spa.md`.
