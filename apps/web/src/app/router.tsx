@@ -9,6 +9,7 @@ import {
 import { CallbackPage } from '../features/auth/CallbackPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ProtectedRoute } from '../features/auth/ProtectedRoute'
+import { AppLayout } from '../features/layout/AppLayout'
 
 // Árbol por código (sin generador de rutas). `/login` y `/auth/callback` son públicas; el resto
 // cuelga de la ruta protegida, que exige el JWT en memoria (login.md).
@@ -23,7 +24,9 @@ const protectedRoute = createRoute({
   id: 'protected',
   component: () => (
     <ProtectedRoute>
-      <Outlet />
+      <AppLayout>
+        <Outlet />
+      </AppLayout>
     </ProtectedRoute>
   ),
 })
