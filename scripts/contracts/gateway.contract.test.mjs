@@ -132,6 +132,10 @@ test('claims del JWT, valores propuestos de iss/aud y JWKS documentados', () => 
   assert.match(text, /JWT_ISSUER/)
   assert.match(text, /JWT_AUDIENCE/)
   assert.match(text, /15 min/)
+  // Decisión cerrada del usuario: iss = URL pública del gateway, aud = todo-list-api-{local|qa|prod}.
+  for (const aud of ['todo-list-api-local', 'todo-list-api-qa', 'todo-list-api-prod']) assert.match(text, new RegExp(aud))
+  assert.doesNotMatch(text, /propuest/i, 'iss/aud son una decisión cerrada, no una propuesta')
+  assert.match(text, /reutiliz|más de una vez/i, 'documentar que el código de canje es reutilizable dentro de sus 60 s')
   assert.match(text, /no se revoca|sin refresh|sin revocaci/i, 'documentar que el JWT no se revoca ni se refresca')
 })
 
@@ -172,6 +176,10 @@ test('el JWT nunca viaja en la URL: ni query ni path ni Location', () => {
   const cb = JSON.stringify(resolve(op('googleLoginCallback').op.responses['302']))
   assert.match(cb, /code=/, 'el callback redirige al SPA con un code')
   assert.ok(!/[?&#]access_token=/.test(cb))
+})
+
+test('el perfil son solo name y email: sin picture ni avatar en ningún esquema, claim o ejemplo', () => {
+  assert.doesNotMatch(readFileSync(fileURLToPath(new URL('../../contracts/openapi/gateway.yaml', import.meta.url)), 'utf8'), /picture|avatar|foto/i)
 })
 
 test('userId no existe como parámetro, propiedad ni path (sale de sub del JWT)', () => {
@@ -243,8 +251,8 @@ test('GET /me devuelve nombre y email con bearerAuth', () => {
   assert.equal(o.op.security, undefined)
   const me = resolve(resolve(o.op.responses['200']).content['application/json'].schema)
   assert.equal(me.additionalProperties, false)
-  assert.ok(me.required.includes('name') && me.required.includes('email'))
-  assert.ok(me.properties.picture && !me.required.includes('picture'), 'foto opcional')
+  assert.deepEqual([...me.required].sort(), ['email', 'name'])
+  assert.deepEqual(Object.keys(me.properties).sort(), ['email', 'name'], 'decisión cerrada: solo name y email')
   assert.ok(o.op.responses['401'])
 })
 
