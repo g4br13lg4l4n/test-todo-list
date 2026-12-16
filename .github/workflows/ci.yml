@@ -44,8 +44,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/tasks/go.mod
-          # Sin dependencias aún (no hay go.sum). Activar caché en la épica E2.
-          cache: false
+          # go.sum vive en services/tasks (setup-go lo busca en la raíz por defecto).
+          cache: true
+          cache-dependency-path: services/tasks/go.sum
       - name: Formato (gofmt)
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
