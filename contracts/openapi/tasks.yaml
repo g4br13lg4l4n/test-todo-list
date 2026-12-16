@@ -351,10 +351,11 @@ components:
     UpdateTaskRequest:
       type: object
       description: |
-        Cuerpo de `updateTask`: al menos uno de los campos. No admite `userId`
-        ni campos de solo lectura.
+        Cuerpo de `updateTask`: debe llevar al menos uno de los campos. Un
+        cuerpo `{}` es una regla de dominio, no de forma: responde
+        `422 validation_failed`, no `400`, y por eso el esquema no declara
+        `minProperties`. No admite `userId` ni campos de solo lectura.
       additionalProperties: false
-      minProperties: 1
       properties:
         title:
           type: string

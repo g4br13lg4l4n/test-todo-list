@@ -127,7 +127,11 @@ test('cuerpos de entrada: additionalProperties false y sin userId', () => {
   const create = resolve(spec.paths['/tasks'].post.requestBody.content['application/json'].schema)
   assert.deepEqual(create.required, ['title'])
   const update = resolve(spec.paths['/tasks/{id}'].patch.requestBody.content['application/json'].schema)
-  assert.ok(update.minProperties >= 1, 'PATCH exige al menos un campo')
+  // "Al menos un campo" es regla de dominio (422), no de esquema: con minProperties un gateway
+  // que valide el body devolvería 400 y contradiría validation_failed.
+  assert.equal(update.minProperties, undefined, 'PATCH vacio es 422: no declarar minProperties')
+  assert.match(update.description, /al menos uno/i)
+  assert.match(resolve(spec.paths['/tasks/{id}'].patch.responses['422']).description, /sin campos/i)
   assert.ok('completed' in update.properties && 'title' in update.properties && 'description' in update.properties)
 })
 

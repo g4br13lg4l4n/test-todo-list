@@ -23,7 +23,7 @@ Primera versión (1.0.0) del contrato interno gateway a go, `contracts/openapi/t
 Supuestos tomados por el carril `go` sin consultar (el gateway puede rechazarlos con motivo en `Respuesta`):
 
 1. La lista responde `{ "items": [...] }` (objeto, no array desnudo) para poder ampliarla sin romper el contrato.
-2. Validación en dos niveles: forma incorrecta (JSON inválido, campo desconocido, `id` mal formado) es `400`; regla de dominio incumplida (título vacío o largo) es `422`.
+2. Validación en dos niveles: forma incorrecta (JSON inválido, campo desconocido, `id` mal formado) es `400`; regla de dominio incumplida (título vacío o largo, o PATCH con `{}`) es `422`; por eso `UpdateTaskRequest` no declara `minProperties`, y el gateway no debe imponer "al menos un campo" al validar el body: lo decide Go.
 3. `completedAt` se omite o es `null` mientras `completed` es `false`; ambos casos deben tratarse igual.
 4. Formato del `id`: `^[A-Za-z0-9_-]{1,64}$` (cubre los IDs automáticos de Firestore).
 
