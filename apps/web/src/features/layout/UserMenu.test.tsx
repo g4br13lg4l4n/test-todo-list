@@ -6,6 +6,7 @@ import { clearSession, setAccessToken } from '../auth/session'
 import { CONTRACT_BASE_URL, contractHandlers, contractResponse } from '../../test/msw/contract-handlers'
 import { server } from '../../test/msw/server'
 import { renderApp } from '../../test/render-app'
+import { redirectTo } from '../auth/navigation'
 
 vi.mock('../auth/navigation', () => ({ redirectTo: vi.fn() }))
 
@@ -25,6 +26,7 @@ function meHandler(body: unknown, init?: ResponseInit) {
 describe('bloque de usuario del header (layout-header.md AC-02..AC-08)', () => {
   beforeEach(() => {
     clearSession()
+    vi.mocked(redirectTo).mockReset()
     server.use(...contractHandlers())
     setAccessToken('aaa.bbb.ccc', 900)
   })
@@ -152,6 +154,28 @@ describe('bloque de usuario del header (layout-header.md AC-02..AC-08)', () => {
     expect(attempts).toBe(2)
     release()
     expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument()
+  })
+
+  it('AC-09: un 401 delega en la política ante 401 (JWT vigente: login con aviso) sin mostrar el error del header', async () => {
+    server.use(contractResponse('getMe', { status: 401 }))
+
+    renderApp({ path: '/' })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tu sesión no es válida. Inicia sesión de nuevo.')
+    expect(screen.queryByText('No se pudo cargar tu perfil')).not.toBeInTheDocument()
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument()
+  })
+
+  it('AC-09: un 401 con el JWT caducado delega en el re-login silencioso, sin mostrar el error del header', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 901_000)
+    server.use(contractResponse('getMe', { status: 401 }))
+
+    renderApp({ path: '/' })
+
+    await waitFor(() => expect(redirectTo).toHaveBeenCalledTimes(1))
+    expect(new URL(vi.mocked(redirectTo).mock.calls[0]![0]).searchParams.get('prompt')).toBe('none')
+    expect(screen.queryByText('No se pudo cargar tu perfil')).not.toBeInTheDocument()
+    vi.restoreAllMocks()
   })
 
   it('el contrato (ejemplo "usuario") se muestra tal cual', async () => {
