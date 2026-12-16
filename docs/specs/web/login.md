@@ -61,7 +61,7 @@ Mapa de mensajes (la UI decide por `code`, nunca por `message`; texto provisiona
 | `401` sin reintento | "Tu sesión no es válida. Inicia sesión de nuevo." |
 
 ## Política ante 401
-- `401` (`code: unauthorized`) en `getMe` o en cualquier operación de tareas: se descarta el JWT de memoria y se cancelan las consultas en curso. Una mutación en vuelo no se reenvía tras volver a iniciar sesión.
+- `401` (`code: unauthorized`) en `getMe` o en cualquier operación de tareas: se descarta el JWT de memoria, se cancelan las consultas en curso y se vacía la caché de consultas (decisión del usuario, 2026-12-16: los datos de tareas no sobreviven a un `401`). Una mutación en vuelo no se reenvía tras volver a iniciar sesión.
 - Se intenta el re-login silencioso (`prompt=none`) solo si se cumplen **las tres** condiciones:
   1. no hay marca de logout;
   2. el JWT descartado ya había superado su vigencia (`expires_in`, medida con el reloj de la pestaña desde que se recibió) o no había JWT. Un `401` con un JWT aún vigente según el reloj local no es una expiración sino un fallo del gateway: se muestra el login con "Tu sesión no es válida", sin reintento;
@@ -113,7 +113,7 @@ Sesión en memoria y seguridad (RNF-05)
 - AC-19: WHEN el login termina con éxito, THE SYSTEM SHALL no dejar el `access_token` en ninguna clave ni valor de `localStorage`, `sessionStorage` ni `IndexedDB`, ni en `location`, ni en el historial, ni en el fragmento.
 - AC-20: WHEN el login termina (éxito o error), THE SYSTEM SHALL no dejar `state`, `code_verifier` ni el `code` del callback en el almacenamiento del navegador.
 - AC-21: WHILE hay sesión, THE SYSTEM SHALL enviar `Authorization: Bearer <JWT>` en cada petición autenticada, sin `credentials: 'include'` y sin leer ni escribir cookies.
-- AC-22: WHEN una operación autenticada responde `401` con `code: unauthorized`, THE SYSTEM SHALL descartar el JWT de memoria y cancelar las consultas en curso.
+- AC-22: WHEN una operación autenticada responde `401` con `code: unauthorized`, THE SYSTEM SHALL descartar el JWT de memoria, cancelar las consultas en curso y vaciar la caché de consultas.
 - AC-23: WHEN se aplica el `401` anterior sin marca de logout, el JWT descartado superó su vigencia (o no existía) según el reloj local, y hay menos de 2 intentos silenciosos consecutivos, THE SYSTEM SHALL intentar el re-login silencioso (navegar a `GET /auth/google` con `prompt=none`) y contarlo como un intento.
 - AC-24: IF el `401` llega con un JWT aún vigente según el reloj local, o hay marca de logout, THEN THE SYSTEM SHALL mostrar el login con "Tu sesión no es válida" sin reintento silencioso (sin bucle de redirecciones).
 - AC-25: WHEN se muestra cualquier error de login, THE SYSTEM SHALL elegir el texto por `code` (mapa propio de la UI) y nunca mostrar el `message` del servidor; el texto se renderiza siempre como texto, no como HTML.

@@ -116,7 +116,7 @@ Lo que bloquea la aprobación:
 
 ## Dudas de implementación (E5)
 Lo que la spec dejó abierto o ambiguo al implementarla. No se cambió el comportamiento de la spec: se anota la decisión tomada y el usuario la confirma o la corrige.
-- **D-1. Caché tras un `401`.** `task-edit-delete.md` AC-27 habla de "se descarta la caché con la política de `login.md`", pero esa política (implementada en E4) solo descarta el JWT y cancela las consultas; no vacía la caché de TanStack Query (eso lo hace el logout explícito). Implementado lo que dice `login.md`: tras el `401` la ruta protegida lleva a `/login` y la caché solo vive en memoria hasta el siguiente re-login, que recarga la página. ¿Debe la política ante `401` vaciar también la caché de tareas?
+- **D-1. Caché tras un `401` (resuelta).** El usuario decidió (2026-12-16) que ante `401` se redirige a login, se descarta el JWT y también se vacía la caché. `login.md` (política ante 401, AC-22) y `task-edit-delete.md` AC-27 quedan alineados y la política lo implementa (`queryClient.clear()`).
 - **D-2. Crear con la lista aún cargando o en error.** Las specs de crear suponen que la lista está visible. Implementado: el formulario funciona siempre y la creación se confirma o se revierte igual, pero la tarea optimista solo se ve cuando la lista está cargada (con el spinner o el error en su lugar, el refresco posterior la trae).
 
 ## Trazabilidad

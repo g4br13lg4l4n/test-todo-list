@@ -57,7 +57,7 @@ Las specs asumen lo mínimo; ninguna de estas respuestas cambia un criterio de a
 
 Las cuatro specs de tareas pasaron a `implemented`. Al implementarlas quedaron estas decisiones abiertas, detalladas en la sección "Dudas de implementación (E5)" de cada spec; ninguna cambia un criterio de aceptación:
 
-- `tasks-list.md` D-1: la política ante `401` no vacía la caché de tareas (`login.md` solo pide descartar el JWT y cancelar consultas; `task-edit-delete.md` AC-27 habla de "descartar la caché").
+- `tasks-list.md` D-1: **resuelta** (2026-12-16): ante `401` se redirige a login, se descarta el JWT y se vacía la caché.
 - `tasks-list.md` D-2: la tarea optimista solo se ve cuando la lista ya cargó.
 - `task-create.md` D-1: un `422` cuando el usuario ya escribió otra cosa no pisa el formulario y se explica con el aviso genérico.
 - `task-edit-delete.md` D-1 a D-4: botones con `aria-disabled` (no `disabled`) durante una operación pendiente, frase del diálogo de eliminar, `422` con campo desconocido en edición y foco tras eliminar.
