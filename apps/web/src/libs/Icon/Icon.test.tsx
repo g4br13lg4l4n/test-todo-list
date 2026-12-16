@@ -1,3 +1,4 @@
+import { config } from '@fortawesome/fontawesome-svg-core'
 import { faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -16,5 +17,14 @@ describe('Icon (Font Awesome empaquetado, sin CDN)', () => {
     render(<Icon icon={faRightFromBracket} title="Cerrar sesión" />)
 
     expect(screen.getByRole('img', { name: 'Cerrar sesión' })).toBeInTheDocument()
+  })
+})
+
+describe('Icon y la CSP style-src \'self\'', () => {
+  it('Font Awesome no inyecta un <style> en línea (autoAddCss desactivado)', () => {
+    render(<Icon icon={faRightFromBracket} />)
+
+    expect(config.autoAddCss).toBe(false)
+    expect(document.head.querySelector('style[data-fa-styles], style[id^="fa"]')).toBeNull()
   })
 })

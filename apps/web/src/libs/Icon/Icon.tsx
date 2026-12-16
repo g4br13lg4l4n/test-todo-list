@@ -1,4 +1,5 @@
-import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import { config, type IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import '@fortawesome/fontawesome-svg-core/styles.css'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 
 export interface IconProps {
@@ -7,6 +8,9 @@ export interface IconProps {
   title?: string
   className?: string
 }
+
+// CSP `style-src 'self'` (E6): Font Awesome no inyecta un <style> en línea; su CSS se empaqueta con Vite.
+config.autoAddCss = false
 
 // Font Awesome se empaqueta con Vite (SVG por icono importado); nunca por CDN.
 // react-fontawesome v3 usa `aria-label` en lugar de `title` para el nombre accesible.

@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { Input } from '@libs'
 
@@ -49,5 +50,14 @@ describe('Input', () => {
     render(<Input label="Título" id="titulo" />)
 
     expect(screen.getByLabelText('Título')).toHaveAttribute('id', 'titulo')
+  })
+})
+
+describe('Input (ref)', () => {
+  it('entrega la ref del elemento para poder enfocarlo', () => {
+    const ref = createRef<HTMLInputElement>()
+    render(<Input label="Título" ref={ref} />)
+
+    expect(ref.current).toBe(screen.getByLabelText('Título'))
   })
 })

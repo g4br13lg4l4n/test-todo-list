@@ -127,11 +127,11 @@ export function Modal({ open, onClose, title, description, role = 'dialog', init
         tabIndex={-1}
         className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl focus:outline-none"
       >
-        <h2 id={titleId} className="text-lg font-semibold text-gray-900">
+        <h2 id={titleId} className="text-lg font-semibold break-words text-gray-900">
           {title}
         </h2>
         {description ? (
-          <p id={descriptionId} className="mt-2 text-sm text-gray-600">
+          <p id={descriptionId} className="mt-2 text-sm break-words text-gray-600">
             {description}
           </p>
         ) : null}
