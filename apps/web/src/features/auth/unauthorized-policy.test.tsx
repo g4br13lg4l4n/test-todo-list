@@ -33,7 +33,13 @@ describe('política ante 401 (login.md AC-22..AC-24, AC-26, AC-27, AC-29)', () =
     // La pantalla principal pide el listado al montarse; estas pruebas necesitan que ninguna operación autenticada responda 2xx.
     server.use(http.get(`${CONTRACT_BASE_URL}/tasks`, () => new Promise(() => {})))
   })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(async () => {
+    // Un `startLogin` lanzado por la prueba que acaba puede seguir esperando el SHA-256 del `code_challenge`.
+    // Si termina ya en la prueba siguiente (cuyo `beforeEach` limpia la sesión y el mock), su `redirectTo`
+    // se contaría como una navegación de esa prueba: se espera aquí a que acabe.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    vi.restoreAllMocks()
+  })
 
   describe('qué hace con el 401', () => {
     it('AC-22: descarta el JWT, cancela las consultas en curso y vacía la caché', () => {
