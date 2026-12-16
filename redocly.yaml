@@ -6,11 +6,13 @@ extends:
 apis:
   tasks:
     root: contracts/openapi/tasks.yaml
+  gateway:
+    root: contracts/openapi/gateway.yaml
 
 rules:
   operation-operationId: error
   operation-summary: error
   # Proyecto privado sin licencia publicada.
   info-license: off
-  # Los servers del contrato interno son internos (Cloud Run / local), no ejemplos públicos.
+  # Los servers son locales o por ambiente (Cloud Run), no ejemplos públicos.
   no-server-example.com: off
