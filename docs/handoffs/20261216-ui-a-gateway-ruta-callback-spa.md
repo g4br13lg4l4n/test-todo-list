@@ -19,6 +19,8 @@ La nota `20261216-gateway-a-ui-contrato-gateway.md` deja pendiente acordar la ru
 
 No hay cambios de contrato: no se pide ningún endpoint ni campo nuevo. Si el usuario cambia la ruta al aprobar la spec, se actualiza esta nota.
 
+Actualización (2026-12-16): el usuario confirmó `/auth/callback` como ruta del callback y `VITE_GATEWAY_URL` como nombre de la variable (queda recogido en `docs/specs/web/login.md`, que sigue en `draft`). La petición no cambia.
+
 ## Qué debe hacer el destinatario
 
 - Confirmar `/auth/callback` como ruta (o proponer otra) y reflejarla en los ejemplos de `.env.example` del gateway.
