@@ -2,7 +2,7 @@
 from: gateway
 to: ui
 kind: notice
-status: open
+status: done
 branch: feature/e3-gateway-id-token
 contract: contracts/openapi/gateway.yaml
 blocks: true
@@ -22,4 +22,4 @@ Efecto en `ui`: `apps/web/src/api/schema.d.ts` se genera desde ese archivo e inc
 
 ## Respuesta
 
-(La rellena el destinatario: decisión, PR, o motivo del rechazo.)
+Regenerado `schema.d.ts` con `pnpm --filter @todo/web gen:api` en este mismo PR, a petición del coordinador (cambio mecánico: solo el comentario de `Unauthorized`). `check:api` en verde.

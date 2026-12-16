@@ -443,7 +443,9 @@ export interface components {
         /**
          * @description JWT ausente, malformado, con firma o algoritmo inválidos, de otro
          *     emisor o audiencia, o expirado (`unauthorized`). El SPA descarta el
-         *     token y reintenta el login silencioso una vez, salvo tras un logout
+         *     token y reintenta el login silencioso solo si el token ya había
+         *     expirado según su reloj local y con un máximo de 2 intentos
+         *     consecutivos sin ningún éxito entre medias, salvo tras un logout
          *     explícito.
          */
         Unauthorized: {
