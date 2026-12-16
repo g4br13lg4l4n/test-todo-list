@@ -6,6 +6,7 @@ import {
   createRouter,
   type RouterHistory,
 } from '@tanstack/react-router'
+import { CallbackPage } from '../features/auth/CallbackPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ProtectedRoute } from '../features/auth/ProtectedRoute'
 
@@ -14,6 +15,8 @@ import { ProtectedRoute } from '../features/auth/ProtectedRoute'
 const rootRoute = createRootRoute({ component: () => <Outlet /> })
 
 const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginPage })
+
+const callbackRoute = createRoute({ getParentRoute: () => rootRoute, path: '/auth/callback', component: CallbackPage })
 
 const protectedRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -28,7 +31,7 @@ const protectedRoute = createRoute({
 // El contenido (listado de tareas) llega con las specs de E5.
 const indexRoute = createRoute({ getParentRoute: () => protectedRoute, path: '/', component: () => null })
 
-const routeTree = rootRoute.addChildren([loginRoute, protectedRoute.addChildren([indexRoute])])
+const routeTree = rootRoute.addChildren([loginRoute, callbackRoute, protectedRoute.addChildren([indexRoute])])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, ...(history ? { history } : {}) })

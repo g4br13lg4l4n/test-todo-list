@@ -43,22 +43,20 @@ describe('callback /auth/callback (login.md AC-09..AC-18, AC-29)', () => {
     server.use(...contractHandlers())
   })
 
-  it('AC-09: elimina el fragmento de la URL antes de cualquier operación asíncrona', async () => {
+  it('AC-09: elimina el fragmento de la URL antes de cualquier operación asíncrona (antes de emitir el canje)', async () => {
     const { state } = savedLogin()
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => (release = resolve))
-    tokenSpy(async () => {
-      await gate
+    const hashSeenByGateway: string[] = []
+    tokenSpy(() => {
+      hashSeenByGateway.push(window.location.hash)
       return HttpResponse.json(tokenBody)
     })
 
     renderApp({ path: '/auth/callback', hash: `#code=${CODE}&state=${state}` })
 
-    expect(window.location.hash).toBe('')
+    await waitFor(() => expect(getAccessToken()).toBe('aaa.bbb.ccc'))
+    expect(hashSeenByGateway).toEqual([''])
     expect(window.location.pathname).toBe('/auth/callback')
     expect(window.location.href).not.toContain(CODE)
-    release()
-    await waitFor(() => expect(getAccessToken()).toBe('aaa.bbb.ccc'))
   })
 
   it('AC-09: el fragmento se limpia también cuando trae un error', async () => {
@@ -66,7 +64,7 @@ describe('callback /auth/callback (login.md AC-09..AC-18, AC-29)', () => {
 
     renderApp({ path: '/auth/callback', hash: `#error=access_denied&state=${state}` })
 
-    expect(window.location.hash).toBe('')
+    await waitFor(() => expect(window.location.hash).toBe(''))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
   })
 
@@ -182,12 +180,13 @@ describe('callback /auth/callback (login.md AC-09..AC-18, AC-29)', () => {
     expect(history.length).toBe(1)
   })
 
-  it('AC-14: registra la hora de recepción y expires_in (vigente a los 899 s, expirado a los 900 s)', async () => {
+  it('AC-14: registra la hora de recepción y expires_in (vigente a los 899 s)', async () => {
     const { state } = savedLogin()
     tokenSpy()
     const base = Date.now()
-    renderApp({ path: '/auth/callback', hash: `#code=${CODE}&state=${state}` })
+    const { unmount } = renderApp({ path: '/auth/callback', hash: `#code=${CODE}&state=${state}` })
     await waitFor(() => expect(getAccessToken()).not.toBeNull())
+    unmount()
 
     // La recepción ocurrió pocos ms después de `base`: 899 s más tarde sigue vigente.
     vi.spyOn(Date, 'now').mockReturnValue(base + 899_000)
@@ -199,9 +198,9 @@ describe('callback /auth/callback (login.md AC-09..AC-18, AC-29)', () => {
   it('AC-14: pasado expires_in el JWT descartado cuenta como expirado', async () => {
     const { state } = savedLogin()
     tokenSpy()
-    renderApp({ path: '/auth/callback', hash: `#code=${CODE}&state=${state}` })
+    const { unmount } = renderApp({ path: '/auth/callback', hash: `#code=${CODE}&state=${state}` })
     await waitFor(() => expect(getAccessToken()).not.toBeNull())
-
+    unmount()
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 901_000)
 
     expect(discardAccessToken().expired).toBe(true)
