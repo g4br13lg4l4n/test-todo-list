@@ -1,0 +1,16 @@
+# Lint de contratos OpenAPI (RNF-04: la API se documenta y se valida en CI).
+# `recommended-strict` convierte los avisos en errores: un aviso no se ignora.
+extends:
+  - recommended-strict
+
+apis:
+  tasks:
+    root: contracts/openapi/tasks.yaml
+
+rules:
+  operation-operationId: error
+  operation-summary: error
+  # Proyecto privado sin licencia publicada.
+  info-license: off
+  # Los servers del contrato interno son internos (Cloud Run / local), no ejemplos públicos.
+  no-server-example.com: off

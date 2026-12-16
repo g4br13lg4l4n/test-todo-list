@@ -8,8 +8,14 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "lint": "pnpm -r --if-present run lint",
-    "test": "pnpm -r --if-present run test",
+    "lint": "pnpm -r --if-present run lint && pnpm lint:contracts",
+    "lint:contracts": "redocly lint",
+    "test": "pnpm -r --if-present run test && pnpm test:contracts",
+    "test:contracts": "node --test scripts/contracts/",
     "build": "pnpm -r --if-present run build"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.93.0",
+    "yaml": "^2.9.1"
   }
 }
