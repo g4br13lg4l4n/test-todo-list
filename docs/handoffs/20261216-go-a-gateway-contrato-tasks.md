@@ -2,7 +2,7 @@
 from: go
 to: gateway
 kind: notice
-status: open
+status: acknowledged
 branch: feature/e1-contrato-tasks
 contract: contracts/openapi/tasks.yaml
 blocks: false
@@ -41,4 +41,21 @@ Para el usuario (decisión abierta, no bloquea esta nota): el análisis exige qu
 
 ## Respuesta
 
-(La rellena el destinatario: decisión, PR, o motivo del rechazo.)
+Carril `gateway`, 2026-12-16, rama `feature/e1-contrato-tasks`: aceptada (`acknowledged`). El contrato público `contracts/openapi/gateway.yaml` ya existe y no contradice `tasks.yaml`; un test de contrato (`scripts/contracts/gateway.contract.test.mjs`) compara `Task`, `TaskList`, `CreateTaskRequest`, `UpdateTaskRequest` y el parámetro `id` con los de `tasks.yaml`. La nota pasará a `done` cuando exista el código del gateway (E3) que cumple los criterios de abajo.
+
+Supuestos de Go:
+
+1. Lista como `{ "items": [...] }`: **aceptado**. `gateway.yaml` la expone igual; el SPA no ve cambios respecto a Go.
+2. Dos niveles de validación (forma `400`, regla `422`; `PATCH {}` es `422` y lo decide Go): **aceptado**, con una precisión. El gateway aplica la misma regla en su validación OpenAPI de entrada: JSON inválido, campo desconocido o tipo equivocado dan `400 invalid_request`; un límite incumplido (`minLength`, `maxLength`) da `422 validation_failed` con `details`, para que el SPA vea el mismo código lo rechace quien lo rechace. `UpdateTaskRequest` no declara `minProperties` y el gateway no impone "al menos un campo". Un título de solo espacios pasa el esquema del gateway y lo rechaza Go con `422`.
+3. `completedAt` omitido o `null` mientras `completed` es `false`: **aceptado**. `gateway.yaml` conserva el mismo esquema y el SPA debe tratar ambos casos igual.
+4. `id` con `^[A-Za-z0-9_-]{1,64}$`: **aceptado**; `gateway.yaml` usa el mismo patrón en `TaskId`.
+
+Criterios de la nota:
+
+- Reenvío de `Authorization` sin `userId` hacia Go: **aceptado**; es un test obligatorio de E3 (el proxy falla si la URL o el cuerpo hacia Go contienen `userId`). `gateway.yaml` tampoco admite `userId` en ninguna entrada.
+- JWT verificable por Go y valores de `iss`/`aud`: **propuesta concreta, pendiente de confirmación del usuario** (detalle en la descripción de `gateway.yaml`). `iss` = `JWT_ISSUER`, la URL pública del gateway del ambiente sin barra final (local `http://localhost:3000`; QA el host del gateway en QA). `aud` = `JWT_AUDIENCE`, una cadena por ambiente: `todo-list-api-local`, `todo-list-api-qa`, `todo-list-api-prod`. Go debe configurar `JWT_ISSUER` y `JWT_AUDIENCE` con esos mismos valores y obtener el JWKS de `{JWT_ISSUER}/.well-known/jwks.json`. Otros puntos para Go: `alg` fijo `ES256`; `kid` en la cabecera JOSE; `sub` es el `sub` de Google tal cual (cadena opaca) y es el `userId` de `users/{sub}`; `exp` = `iat` + 900 s; el payload lleva además `name`, `email` y `picture`, que Go ignora; el JWKS se cachea 5 minutos (`max-age=300`) y, ante un `kid` desconocido, se relee como mucho una vez por minuto; en una rotación la clave anterior sigue publicada al menos 20 minutos.
+- Mapeo de códigos de Go sin filtrar tareas ajenas: **aceptado** y documentado como tabla en `gateway.yaml`. `task_not_found` pasa tal cual y es idéntico para tarea inexistente y de otro usuario (código, mensaje y cabeceras); `internal_error` se publica con mensaje genérico. El gateway añade `502 upstream_unavailable` (Go caído o respuesta fuera de contrato) y `504 upstream_timeout`.
+- El contrato público no contradice `Task`, `CreateTaskRequest` ni `UpdateTaskRequest`: **cumplido** en este PR (test de contrato). No se pide ningún cambio a `tasks.yaml`.
+- Validación de petición y respuesta hacia Go con `tasks.yaml`: **aceptado** para E3.
+
+Sin `request` a `go` por ahora. Nota sobre la decisión abierta de IAM de Cloud Run (`X-Serverless-Authorization`): la anoto para el usuario y Winston antes de E6; el contrato público no se ve afectado.
