@@ -49,7 +49,7 @@ export function TaskItem({ task, onDeleting }: TaskItemProps) {
 
   const toggle = () => {
     // El estado optimista aún puede no haberse pintado: la caché de mutaciones es la fuente de verdad.
-    if (task.id === null || busy || hasPendingOperation(queryClient, task.id)) return
+    if (edit !== null || confirming || task.id === null || busy || hasPendingOperation(queryClient, task.id)) return
     update.mutate({ id: task.id, patch: { completed: !task.completed } })
   }
 
@@ -59,7 +59,7 @@ export function TaskItem({ task, onDeleting }: TaskItemProps) {
   }
 
   const save = ({ raw, valid }: EditSubmit) => {
-    if (task.id === null) return
+    if (task.id === null || busy || hasPendingOperation(queryClient, task.id)) return
     const patch: UpdateTaskBody = {}
     if (valid.title !== task.title.trim()) patch.title = valid.title
     if (valid.description !== (task.description ?? '').trim()) patch.description = valid.description === '' ? null : valid.description
@@ -107,7 +107,7 @@ export function TaskItem({ task, onDeleting }: TaskItemProps) {
             role="checkbox"
             aria-checked={task.completed}
             aria-labelledby={titleId}
-            aria-disabled={task.id === null || undefined}
+            aria-disabled={task.id === null || busy || undefined}
             className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
             {task.completed ? (

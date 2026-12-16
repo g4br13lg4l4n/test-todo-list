@@ -124,7 +124,7 @@ describe('listado de tareas (tasks-list.md)', () => {
       expect(screen.getByRole('banner')).toBeInTheDocument()
     })
 
-    it.each([[{}], [{ items: 'no soy un arreglo' }], [{ items: null }]])(
+    it.each([[{}], [{ items: 'no soy un arreglo' }], [{ items: null }], [{ items: [null] }], [{ items: [{ title: 'sin id' }] }]])(
       'AC-14: un 200 sin items como arreglo (%j) es un error genérico y no pinta tareas',
       async (body) => {
         const backend = setup()
@@ -135,6 +135,19 @@ describe('listado de tareas (tasks-list.md)', () => {
         expect(screen.queryByRole('list', { name: 'Tareas' })).not.toBeInTheDocument()
       },
     )
+
+    it('si un refresco posterior falla con la lista ya cargada, se siguen mostrando las tareas', async () => {
+      const backend = setup()
+      const { queryClient } = renderApp({ path: '/' })
+      await screen.findByRole('list', { name: 'Tareas' })
+      backend.intercept('listTasks', () => errorResponse('listTasks', 502))
+
+      await queryClient.invalidateQueries({ queryKey: ['tasks'] })
+
+      await waitFor(() => expect(backend.of('listTasks')).toHaveLength(2))
+      expect(screen.getByRole('list', { name: 'Tareas' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
+    })
 
     it('AC-15: "Reintentar" vuelve a pedir GET /tasks y muestra el estado de carga', async () => {
       const user = userEvent.setup()

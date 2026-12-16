@@ -17,7 +17,7 @@ export function TaskForm() {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
-  const [announcement, setAnnouncement] = useState('')
+  const [announcement, setAnnouncement] = useState({ count: 0, text: '' })
   const titleRef = useRef<HTMLInputElement>(null)
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
   // Lo escrito en este instante, para no pisarlo al recuperar el envío fallido (lo lee una devolución de llamada, no el render).
@@ -30,7 +30,8 @@ export function TaskForm() {
   }
 
   const create = useCreateTask({
-    onCreated: () => setAnnouncement('Tarea creada'),
+    // Un `key` nuevo por éxito: dos altas seguidas se vuelven a anunciar.
+    onCreated: () => setAnnouncement(({ count }) => ({ count: count + 1, text: 'Tarea creada' })),
     onRejected: (vars: CreateVars, error) => {
       // Si el usuario ya escribió otra cosa, no se pisa (AC-19) y el fallo se explica en la región de avisos.
       if (current.current.title !== '' || current.current.description !== '') return false
@@ -69,7 +70,7 @@ export function TaskForm() {
       return
     }
     setErrors({})
-    setAnnouncement('')
+    setAnnouncement(({ count }) => ({ count, text: '' }))
     write({ title: '', description: '' })
     titleRef.current?.focus()
     create.mutate({
@@ -99,8 +100,8 @@ export function TaskForm() {
       <div>
         <Button type="submit">Agregar tarea</Button>
       </div>
-      <p role="status" className="sr-only">
-        {announcement}
+      <p key={announcement.count} role="status" className="sr-only">
+        {announcement.text}
       </p>
     </form>
   )

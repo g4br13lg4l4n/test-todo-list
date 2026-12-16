@@ -116,6 +116,21 @@ describe('eliminar tarea (task-edit-delete.md)', () => {
       expect(document.body).not.toBe(document.activeElement)
     })
 
+    it('AC-20: el foco salta la tarea vecina que aún se está guardando', async () => {
+      const { backend, user } = await setup()
+      const gate = deferred()
+      backend.intercept('updateTask', async () => {
+        await gate.promise
+        return undefined
+      })
+      await user.click(screen.getByText('Beta')) // Beta queda en vuelo
+
+      await confirmDelete(user, 'Alfa')
+
+      await waitFor(() => expect(deleteButton('Gamma')).toHaveFocus())
+      gate.resolve()
+    })
+
     it('AC-21: con el 204 la tarea sigue eliminada y se reconcilia con listTasks', async () => {
       const { backend, user } = await setup()
 

@@ -25,4 +25,3 @@ export function taskErrorMessage(error: unknown, mode: 'read' | 'write'): string
   return mode === 'read' ? READ_FAILED : WRITE_FAILED
 }
 
-export const TASK_GONE_TEXT = TASK_GONE

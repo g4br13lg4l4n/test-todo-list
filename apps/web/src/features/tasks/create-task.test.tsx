@@ -265,6 +265,22 @@ describe('crear tarea con actualización optimista (task-create.md)', () => {
       expect(titleField()).not.toHaveAttribute('aria-invalid')
     })
 
+    it('el aviso se cierra con "Cerrar aviso" y un aviso nuevo sustituye al anterior', async () => {
+      const { backend, user } = await setup()
+      backend.intercept('createTask', ({ count }) => errorResponse('createTask', count === 1 ? 502 : 504))
+
+      await fill(user, 'Primera')
+      expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE)
+      await user.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      await fill(user, 'Segunda')
+      expect(await screen.findByText(UNCONFIRMED)).toBeInTheDocument()
+      await fill(user, 'Tercera')
+      await waitFor(() => expect(backend.of('createTask')).toHaveLength(3))
+      expect(await screen.findAllByRole('alert')).toHaveLength(1)
+    })
+
     it('AC-20: no reintenta createTask de forma automática, ni con 502 ni con red', async () => {
       const { backend, user } = await setup()
       backend.intercept('createTask', () => errorResponse('createTask', 502))
@@ -309,6 +325,8 @@ describe('crear tarea con actualización optimista (task-create.md)', () => {
       expect(backend.of('createTask')).toHaveLength(1)
       expect(screen.queryByText('Guardando…')).not.toBeInTheDocument()
       expect(screen.queryByText('Mi título', { selector: 'p' })).not.toBeInTheDocument()
+      expect(screen.queryByText(GENERIC)).not.toBeInTheDocument()
+      expect(backend.of('listTasks')).toHaveLength(1)
     })
 
     it('AC-23: un título y una descripción con HTML se envían sin modificar y se muestran como texto, optimista y confirmada', async () => {

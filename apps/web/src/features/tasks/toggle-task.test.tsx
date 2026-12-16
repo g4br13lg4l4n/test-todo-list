@@ -181,6 +181,16 @@ describe('completar y descompletar una tarea (task-toggle.md)', () => {
       gate.resolve()
     })
 
+    it('con la edición abierta, un click en el <li> fuera del formulario no alterna la tarea', async () => {
+      const { backend, user } = await setup()
+      await user.click(within(itemOf('Alfa')).getByRole('button', { name: /Editar tarea/ }))
+      const li = screen.getAllByRole('textbox', { name: 'Título' }).find((field) => field.closest('li'))!.closest('li')!
+
+      await user.click(li)
+
+      expect(backend.of('updateTask')).toHaveLength(0)
+    })
+
     it('AC-10: una tarea que aún se está creando no se puede alternar', async () => {
       const { backend, user } = await setup()
       const gate = deferred()

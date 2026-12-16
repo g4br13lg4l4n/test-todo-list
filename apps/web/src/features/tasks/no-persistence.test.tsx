@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contractResponse } from '../../test/msw/contract-handlers'
 import { server } from '../../test/msw/server'
 import { renderApp } from '../../test/render-app'
-import { createTasksBackend, deferred, errorResponse, makeTask } from '../../test/tasks-backend'
+import { createTasksBackend, errorResponse, makeTask } from '../../test/tasks-backend'
 import { clearSession, setAccessToken } from '../auth/session'
 
 vi.mock('../auth/navigation', () => ({ redirectTo: vi.fn() }))
@@ -28,7 +28,6 @@ describe('sin persistencia en el navegador (tasks-list AC-21, task-create AC-24,
   it('tras listar, crear, editar, alternar y eliminar, ninguna clave ni valor contiene el JWT ni datos de las tareas', async () => {
     const user = userEvent.setup()
     const backend = createTasksBackend([makeTask({ id: 'a', title: SECRET_TITLE, description: SECRET_DESCRIPTION })])
-    const gate = deferred()
     server.use(contractResponse('getMe'), ...backend.handlers)
     renderApp({ path: '/' })
     await screen.findByRole('list', { name: 'Tareas' })
@@ -50,12 +49,12 @@ describe('sin persistencia en el navegador (tasks-list AC-21, task-create AC-24,
     await user.click(screen.getByRole('button', { name: 'Eliminar tarea: Nueva tarea persistente' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }))
     await waitFor(() => expect(backend.of('deleteTask')).toHaveLength(1))
-    gate.resolve()
 
     const stored = storedText()
     for (const secret of [JWT, SECRET_TITLE, SECRET_DESCRIPTION, 'Nueva tarea persistente']) expect(stored).not.toContain(secret)
     expect(Object.keys(window.localStorage)).toEqual([])
     expect(Object.keys(window.sessionStorage)).toEqual([])
+    expect(document.cookie).toBe('')
   })
 
   it('tras un error de escritura (con el formulario recuperado) tampoco se guarda nada', async () => {

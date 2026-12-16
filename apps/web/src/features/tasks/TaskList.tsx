@@ -17,6 +17,7 @@ export function TaskList() {
 
   const onDeleting = (id: string) => {
     const index = tasks.findIndex((task) => task.id === id)
+    if (index === -1) return
     const neighbours = [...tasks.slice(index + 1), ...tasks.slice(0, index).reverse()]
     removal.current = { id, next: neighbours.find((task) => task.id !== null && task.status === 'idle')?.id ?? null }
   }
@@ -30,15 +31,17 @@ export function TaskList() {
       return
     }
     removal.current = null
-    const target = pending.next
-      ? listRef.current?.querySelector<HTMLElement>(`[data-delete-for="${pending.next}"]`)
-      : document.getElementById(TITLE_FIELD_ID)
-    target?.focus()
+    // Se compara el atributo en vez de construir un selector con el id.
+    const next = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-delete-for]') ?? []).find(
+      (button) => button.dataset.deleteFor === pending.next,
+    )
+    ;(next ?? document.getElementById(TITLE_FIELD_ID))?.focus()
   }, [tasks, queryClient])
 
   if (query.isPending) return <Spinner label="Cargando tareas" />
 
-  if (query.isError) {
+  // Si un refresco posterior falla pero ya hay tareas cargadas, se siguen mostrando: el error de la lista es solo el de la primera carga.
+  if (query.isError && query.data === undefined) {
     // Un 401 lo trata la política de login.md: la lista no muestra error propio.
     if (isUnauthorized(query.error)) return null
     return (

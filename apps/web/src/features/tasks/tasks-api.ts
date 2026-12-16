@@ -30,6 +30,9 @@ function detailFields(body: unknown): string[] {
 export const toTaskApiError = (status: number, body: unknown): TaskApiError =>
   new TaskApiError(status, errorCode(body), detailFields(body))
 
+const isTaskLike = (item: unknown): item is Task =>
+  typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string' && 'title' in item && typeof item.title === 'string'
+
 /** `GET /tasks` (RF-03). Un cuerpo `200` cuyos `items` no son un arreglo es un error: no se pintan tareas parciales. */
 export function useTasksQuery() {
   const api = useApi()
@@ -38,7 +41,7 @@ export function useTasksQuery() {
     queryFn: async ({ signal }): Promise<Task[]> => {
       const { data, error, response } = await api.GET('/tasks', { signal })
       if (!data) throw new ApiRequestError(response.status, errorCode(error))
-      if (!Array.isArray(data.items)) throw new ApiRequestError(response.status, undefined)
+      if (!Array.isArray(data.items) || !data.items.every(isTaskLike)) throw new ApiRequestError(response.status, undefined)
       return data.items
     },
   })

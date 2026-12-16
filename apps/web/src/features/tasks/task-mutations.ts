@@ -8,7 +8,7 @@ import type { CreateVars, DeleteVars, Task, UpdateVars } from './types'
 
 const codeOf = (error: unknown) => (error instanceof ApiRequestError ? error.code : undefined)
 
-/** Un `401` lo trata la política de login.md (descarta el JWT y la caché): ni aviso ni refresco aquí. */
+/** Un `401` lo trata la política de login.md (descarta el JWT y cancela las consultas): ni aviso ni refresco aquí. */
 export const isUnauthorized = (error: unknown) => codeOf(error) === 'unauthorized'
 
 /** Campos de un `422` si todos son conocidos (`title`, `description`); `null` si no hay un error por campo claro. */

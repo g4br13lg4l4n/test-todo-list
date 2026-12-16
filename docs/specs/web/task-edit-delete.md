@@ -114,7 +114,7 @@ Lo que la spec dejó abierto o ambiguo al implementarla. No se cambió el compor
 - **D-1. Botones "no operables" durante una operación pendiente.** Implementado con `aria-disabled` y guarda en el manejador, no con `disabled`: AC-08 devuelve el foco al botón "Editar" mientras la tarea sigue en "Guardando", y un botón `disabled` no admite foco.
 - **D-2. Texto del diálogo de eliminar.** La spec pide el título de la tarea y el aviso "Esta acción no se puede deshacer", sin fijar la frase. Implementado: encabezado `¿Eliminar "<título>"?` y descripción "Esta acción no se puede deshacer".
 - **D-3. `422` de edición con un campo desconocido.** AC-11 solo cubre `title`/`description` (para crear, AC-15 de `task-create.md` manda el aviso genérico). Implementado igual que crear: restaura, reabre la edición con lo escrito y muestra el aviso genérico, sin errores de campo.
-- **D-4. Foco tras eliminar (AC-20).** El "siguiente" botón "Eliminar" salta las tareas que aún no tienen `id` (en "Guardando…").
+- **D-4. Foco tras eliminar (AC-20).** El "siguiente" botón "Eliminar" salta las tareas con una operación en vuelo (en "Guardando…", con o sin `id`).
 - **D-5.** AC-27 y "se descarta la caché": ver D-1 de `tasks-list.md`.
 
 ## Trazabilidad

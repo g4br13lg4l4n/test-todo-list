@@ -106,7 +106,7 @@ export function createTasksBackend(initial: Task[] = []) {
         const current = items[index]
         if (!current) return errorResponse('updateTask', 404)
         const patch = body as { title?: string; description?: string | null; completed?: boolean }
-        const { description: _description, ...rest } = current // eslint-disable-line @typescript-eslint/no-unused-vars
+        const { description: _description, completedAt: _completedAt, ...rest } = current // eslint-disable-line @typescript-eslint/no-unused-vars
         const next: Task = {
           ...rest,
           ...(patch.title !== undefined ? { title: patch.title } : {}),

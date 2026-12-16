@@ -193,6 +193,22 @@ describe('editar tarea (task-edit-delete.md)', () => {
       expect(backend.of('updateTask')[0]!.body).toEqual({ title: 'Pagar la luz hoy' })
     })
 
+    it('AC-08: al vaciar la descripción, mientras se espera la respuesta ya no se ve, y si falla vuelve', async () => {
+      const { backend, user } = await setup()
+      const gate = hold(backend, () => errorResponse('updateTask', 500))
+      await user.click(editButton('Comprar leche'))
+      await user.clear(editing().description)
+
+      await user.click(editing().save)
+
+      expect(screen.queryByText('Entera')).not.toBeInTheDocument()
+      gate.resolve()
+      expect(await screen.findByText(GENERIC)).toBeInTheDocument()
+      expect(editing().description).toHaveValue('')
+      await user.click(editing().cancel)
+      expect(screen.getByText('Entera')).toBeInTheDocument()
+    })
+
     it('AC-08: al guardar, antes de la respuesta, se ven los valores nuevos en modo lectura con aria-busy y el foco en "Editar"', async () => {
       const { backend, user } = await setup()
       const gate = hold(backend)
@@ -267,7 +283,7 @@ describe('editar tarea (task-edit-delete.md)', () => {
       expect(title).toHaveValue('Escrito por el usuario')
       expect(title).toHaveFocus()
       expect(li).not.toHaveAttribute('aria-busy')
-      expect(screen.queryByRole('alert', { name: GENERIC })).not.toBeInTheDocument()
+      expect(screen.queryByText(GENERIC)).not.toBeInTheDocument() // el error por campo sustituye al aviso genérico
     })
 
     it.each([
