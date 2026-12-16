@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createTasksClient, UpstreamTimeoutError, UpstreamUnavailableError, type TasksClient } from '../../src/clients/tasks-client.js'
 import { ContractValidator } from '../../src/contract/validator.js'
 import { contractPath, loadOpenApi } from '../../src/contract/spec.js'
+import { createFakeServiceTokens } from '../helpers/fake-id-token.js'
 import { startFakeGo, type FakeGo, type FakeReply, type RecordedRequest } from '../helpers/fake-go.js'
 
 const task = {
@@ -124,5 +125,40 @@ describe('fallos de red', () => {
   it('Go inaccesible es UpstreamUnavailableError', async () => {
     const dead = createTasksClient({ baseUrl: 'http://127.0.0.1:1', timeoutMs: 400, validator })
     await expect(dead.listTasks(AUTH)).rejects.toBeInstanceOf(UpstreamUnavailableError)
+  })
+})
+
+describe('identidad de servicio hacia Go (ADR 0002)', () => {
+  it('sin proveedor (GO_SERVICE_AUTH=none) no añade X-Serverless-Authorization', async () => {
+    await client.listTasks(AUTH)
+    expect(go.requests[0]!.headers['x-serverless-authorization']).toBeUndefined()
+  })
+
+  it('con proveedor, cada operación lleva ambas cabeceras y Authorization llega idéntica', async () => {
+    const tokens = createFakeServiceTokens()
+    const withIam = createTasksClient({ baseUrl: go.url, timeoutMs: 400, validator, serviceTokens: tokens })
+
+    await withIam.listTasks(AUTH)
+    await withIam.createTask(AUTH, { title: 'x' })
+    await withIam.updateTask(AUTH, 'abc', { completed: true })
+    await withIam.deleteTask(AUTH, 'abc')
+
+    expect(go.requests).toHaveLength(4)
+    for (const request of go.requests) {
+      expect(request.headers.authorization).toBe(AUTH)
+      expect(request.headers['x-serverless-authorization']).toBe(`Bearer ${tokens.token}`)
+    }
+  })
+
+  it('si el proveedor falla es UpstreamUnavailableError, no llama a Go sin identidad y no filtra el token', async () => {
+    const tokens = createFakeServiceTokens()
+    tokens.failNext = true
+    const withIam = createTasksClient({ baseUrl: go.url, timeoutMs: 400, validator, serviceTokens: tokens })
+
+    const error = await withIam.listTasks(AUTH).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(UpstreamUnavailableError)
+    expect(String((error as Error).message)).not.toContain(tokens.token)
+    expect(go.requests).toHaveLength(0)
   })
 })

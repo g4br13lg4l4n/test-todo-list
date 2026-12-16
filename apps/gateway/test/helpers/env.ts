@@ -20,6 +20,8 @@ export async function testEnv(overrides: Record<string, string | undefined> = {}
     JWT_SIGNING_KEY: await generateSigningKeyPem(),
     TASKS_SERVICE_URL: 'http://localhost:8080',
   }
+  // qa y prod exigen GO_SERVICE_AUTH=cloudrun-iam (ADR 0002); la suite nunca llama a GCP: usa un proveedor falso.
+  if ((overrides.APP_ENV === 'qa' || overrides.APP_ENV === 'prod') && !('GO_SERVICE_AUTH' in overrides)) env.GO_SERVICE_AUTH = 'cloudrun-iam'
   for (const [key, value] of Object.entries(overrides)) {
     if (value === undefined) delete env[key]
     else env[key] = value

@@ -2,7 +2,7 @@
 from: go
 to: gateway
 kind: notice
-status: open
+status: done
 branch: feature/e6-adr-iam-servicios
 contract: contracts/openapi/tasks.yaml
 blocks: false
@@ -31,4 +31,12 @@ Sigue pendiente de verificar en el primer despliegue a QA (E6): que Cloud Run va
 
 ## Respuesta
 
-(La rellena el destinatario: decisión, PR, o motivo del rechazo.)
+Hecho en la rama `feature/e3-gateway-id-token` (carril gateway, épica E3), sin cambios de contrato ni de Go.
+
+- `apps/gateway/src/clients/service-auth.ts`: `ServiceTokenProvider` y un proveedor con caché (`createCachedIdTokenProvider`) que renueva 60 s antes de `exp`, unifica las peticiones concurrentes y no cachea fallos. El `exp` se lee del payload solo para dimensionar la caché. Un token sin forma de JWT (o con saltos de línea) se rechaza. Todo fallo sale como `ServiceAuthError` genérico, sin el mensaje ni la causa del origen.
+- `apps/gateway/src/clients/google-id-token.ts`: único punto que habla con GCP (`google-auth-library` 11.4.1, versión exacta en `package.json`; `GoogleAuth.getIdTokenClient(audience)` y `idTokenProvider.fetchIdToken`, que en Cloud Run usa el servidor de metadatos). Las pruebas nunca lo ejecutan.
+- `apps/gateway/src/clients/tasks-client.ts`: con proveedor, cada llamada añade `X-Serverless-Authorization: Bearer <ID token>`; `Authorization` se reenvía como llegó. Si el token no se obtiene, lanza `UpstreamUnavailableError` (el manejador ya lo traduce a 502 `upstream_unavailable`) antes de hacer ninguna llamada: nunca cae a una petición sin identidad de servicio. Se registra un mensaje fijo sin causa ni token.
+- `GO_SERVICE_AUTH=none|cloudrun-iam` (`none` por defecto) y `GO_SERVICE_AUDIENCE` opcional (por defecto `TASKS_SERVICE_URL` sin barra final) en `config.ts`. Con `APP_ENV` `qa` o `prod` y `none` (explícito u omitido) `loadConfig` lanza `ConfigError` y el proceso termina con código 1. Documentado en `.env.example`, sin secretos. `deploy-qa.yml` ya fija `GO_SERVICE_AUTH=cloudrun-iam` y no necesita `GO_SERVICE_AUDIENCE` mientras Go se invoque por su URL `.run.app`.
+- Pruebas: `test/clients/service-auth.test.ts` (caché, margen, concurrencia, fallo, token inválido), `test/clients/tasks-client.test.ts` (ambas cabeceras idénticas a las recibidas, sin cabecera con `none`, fallo del proveedor sin llamada a Go), `test/app/tasks.routes.test.ts` (extremo a extremo con proveedor falso: 502 `upstream_unavailable`, el token ausente de respuesta, cabeceras y registros, cabecera del cliente ignorada), `test/config.test.ts` y `test/startup/server-startup.test.ts` (arranca el servidor real con `qa`/`prod` y `none`: código 1 y mensaje que nombra `GO_SERVICE_AUTH`).
+
+Sin verificar (necesita GCP real, primer despliegue a QA en E6): que `google-auth-library` obtenga el ID token con la audiencia correcta desde Cloud Run y que la plataforma valide `X-Serverless-Authorization` con `Authorization` ocupada (las cuatro comprobaciones del ADR 0002). Para E6: la cuenta de servicio del gateway necesita `roles/run.invoker` sobre Go; no hace falta ninguna variable más.

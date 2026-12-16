@@ -5,6 +5,7 @@ import { createApp } from '../../src/app.js'
 import { loadConfig, type Config } from '../../src/config.js'
 import { createFakeGoogle, type FakeGoogle } from './fake-google.js'
 import { startFakeGo, type FakeGo } from './fake-go.js'
+import { createFakeServiceTokens, type FakeServiceTokens } from './fake-id-token.js'
 import { testEnv } from './env.js'
 
 export const SPA_ORIGIN = 'http://localhost:5173'
@@ -14,6 +15,10 @@ export interface TestApp {
   go: FakeGo
   google: FakeGoogle
   config: Config
+  /** Proveedor de ID token falso; solo se usa con GO_SERVICE_AUTH=cloudrun-iam. */
+  serviceTokens: FakeServiceTokens
+  /** Mensajes y metadatos que el gateway registró, ya serializados. */
+  logs: string[]
   close(): Promise<void>
   /** Recorre el login completo por HTTP (con Google simulado) y devuelve el JWT emitido. */
   signIn(): Promise<{ accessToken: string; code: string; verifier: string; challenge: string; spaState: string }>
@@ -23,7 +28,10 @@ export async function buildTestApp(env: Record<string, string | undefined> = {},
   const go = await startFakeGo()
   const config = loadConfig(await testEnv({ TASKS_SERVICE_URL: go.url, TASKS_TIMEOUT_MS: '400', ...env }))
   const google = createFakeGoogle()
-  const app = createApp({ config, google, logger: { error: () => undefined }, ...(clock ? { clock } : {}) })
+  const serviceTokens = createFakeServiceTokens()
+  const logs: string[] = []
+  const logger = { error: (message: string, meta?: Record<string, unknown>) => void logs.push(JSON.stringify({ message, ...meta })) }
+  const app = createApp({ config, google, logger, serviceTokens, ...(clock ? { clock } : {}) })
 
   async function signIn() {
     const verifier = randomBytes(32).toString('base64url')
@@ -39,5 +47,5 @@ export async function buildTestApp(env: Record<string, string | undefined> = {},
     return { accessToken: (token.body as { access_token: string }).access_token, code, verifier, challenge, spaState }
   }
 
-  return { app, go, google, config, close: () => go.close(), signIn }
+  return { app, go, google, config, serviceTokens, logs, close: () => go.close(), signIn }
 }

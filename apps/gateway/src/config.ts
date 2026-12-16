@@ -3,6 +3,9 @@
 
 export type AppEnv = 'local' | 'qa' | 'prod'
 
+/** Cómo se identifica el gateway ante Go: sin identidad (local) o con ID token de la cuenta de servicio (ADR 0002). */
+export type GoServiceAuth = 'none' | 'cloudrun-iam'
+
 export interface PublicJwk {
   kty: 'EC'
   crv: 'P-256'
@@ -31,6 +34,9 @@ export interface Config {
   extraPublicJwks: PublicJwk[]
   tasksServiceUrl: string
   tasksTimeoutMs: number
+  goServiceAuth: GoServiceAuth
+  /** Audiencia del ID token: URL base de Go, o `GO_SERVICE_AUDIENCE`. Solo con `cloudrun-iam`. */
+  goServiceAudience: string | undefined
   bodyLimitBytes: number
   trustProxy: boolean | number | string
   swaggerUiEnabled: boolean
@@ -50,6 +56,7 @@ export class ConfigError extends Error {
 }
 
 const APP_ENVS: readonly AppEnv[] = ['local', 'qa', 'prod']
+const GO_SERVICE_AUTHS: readonly GoServiceAuth[] = ['none', 'cloudrun-iam']
 const BODY_LIMIT_BYTES = 16 * 1024
 
 function parseUrl(value: string): URL | undefined {
@@ -155,6 +162,17 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const tasksServiceUrl = tasksServiceRaw.replace(/\/+$/, '')
   if (tasksServiceRaw && !parseUrl(tasksServiceUrl)) problems.push('TASKS_SERVICE_URL debe ser una URL http(s) absoluta')
 
+  const goServiceAuthRaw = env.GO_SERVICE_AUTH?.trim() || 'none'
+  const goServiceAuth = GO_SERVICE_AUTHS.find((candidate) => candidate === goServiceAuthRaw)
+  if (!goServiceAuth) problems.push(`GO_SERVICE_AUTH debe ser una de: ${GO_SERVICE_AUTHS.join(', ')}`)
+  // ADR 0002: Go es privado en qa y prod; sin identidad de servicio no se arranca (no se despliega sin protección por olvido).
+  if (goServiceAuth === 'none' && (appEnv === 'qa' || appEnv === 'prod')) {
+    problems.push(`GO_SERVICE_AUTH no puede ser none con APP_ENV=${appEnv}: usa cloudrun-iam`)
+  }
+  const goServiceAudienceRaw = env.GO_SERVICE_AUDIENCE?.trim().replace(/\/+$/, '')
+  if (goServiceAudienceRaw && !parseUrl(goServiceAudienceRaw)) problems.push('GO_SERVICE_AUDIENCE debe ser una URL http(s) absoluta')
+  const goServiceAudience = goServiceAuth === 'cloudrun-iam' ? goServiceAudienceRaw || tasksServiceUrl : undefined
+
   const port = env.PORT?.trim() ? parseInteger(env.PORT.trim()) : 3000
   if (port === undefined || port < 1 || port > 65535) problems.push('PORT debe ser un entero entre 1 y 65535')
 
@@ -184,6 +202,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     extraPublicJwks,
     tasksServiceUrl,
     tasksTimeoutMs: timeout as number,
+    goServiceAuth: goServiceAuth as GoServiceAuth,
+    goServiceAudience,
     bodyLimitBytes: BODY_LIMIT_BYTES,
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     swaggerUiEnabled,

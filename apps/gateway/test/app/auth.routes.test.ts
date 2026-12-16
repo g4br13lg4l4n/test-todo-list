@@ -59,6 +59,7 @@ describe('GET /auth/google/callback', () => {
     const location = res.headers.location as string
     expect(location.startsWith(`${t.config.spaCallbackUrl}#`)).toBe(true)
     expect(new URL(location).search).toBe('')
+    expect(new URL(location).pathname).toBe('/auth/callback')
     expect([...fragment(location).keys()].sort()).toEqual(['code', 'state'])
     expect(fragment(location).get('state')).toBe(SPA_STATE)
     expect(fragment(location).get('code')).not.toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/)

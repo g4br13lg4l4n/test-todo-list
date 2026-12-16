@@ -2,7 +2,7 @@
 from: go
 to: gateway
 kind: notice
-status: open
+status: done
 branch: feature/e2-tasks-service
 contract: contracts/openapi/tasks.yaml
 blocks: false
@@ -33,4 +33,14 @@ Comportamiento fuera del contrato, por si el proxy lo ve: una ruta inexistente r
 
 ## Respuesta
 
-(La rellena el destinatario: decisión, PR, o motivo del rechazo.)
+Revisada: el gateway ya cumple lo que exige Go. Cobertura, punto por punto:
+
+- `alg` ES256 y `kid` en cabecera y presente en el JWKS: `tokens.ts` firma con `{ alg: 'ES256', typ: 'JWT', kid }`; `test/auth/tokens.test.ts` y `test/app/interop.test.ts` lo verifican, con el JWKS leído por HTTP.
+- `iss` y `aud`: `JWT_ISSUER` se valida sin barra final, `JWT_AUDIENCE` debe ser `todo-list-api-<APP_ENV>`. Pasar los mismos valores a Go es configuración de E6 (el workflow de QA ya usa `JWT_ISSUER`/`JWT_AUDIENCE`).
+- `exp` obligatorio (`iat + 900`) e `iat` del reloj real: `tokens.ts`; nuevo test en `interop.test.ts` que comprueba que `iat` no es futuro.
+- `sub`: nuevo. Era el único hueco: el `sub` de Google se copiaba tal cual al JWT. `modules/auth/google.ts` descarta ahora (`GoogleAuthError`, que el callback devuelve como `#error=server_error`) un `sub` con espacios laterales, `/`, más de 255 caracteres o igual a `.`, `..` o `__x__`, para no emitir un token que Go rechazaría con 401. Pruebas en `test/auth/google.test.ts`; el `sub` numérico de Google no cambia.
+- JWKS: solo claves EC P-256 con `kid`, `use: sig`, `alg: ES256` y sin `d` (`test/auth/keys.test.ts`); publicado en `{JWT_ISSUER}/.well-known/jwks.json`. Rotación: `.env.example` documenta publicar la nueva clave en `JWT_EXTRA_PUBLIC_JWKS` y mantener la anterior al menos 20 min.
+- `404`/`405` de Go y cualquier estado no declarado en `tasks.yaml`: el cliente los trata como respuesta fuera de contrato y devuelve `502 upstream_unavailable` (`test/clients/tasks-client.test.ts`: «estado no declarado», «404 en listTasks (no declarado)»).
+- Prueba sugerida (el gateway verifica su propio token con las reglas de Go): `test/app/interop.test.ts`, «cumple lo que exige el servicio Go».
+
+Sin cambios de contrato.

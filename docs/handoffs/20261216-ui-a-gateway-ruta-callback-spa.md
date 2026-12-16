@@ -2,7 +2,7 @@
 from: ui
 to: gateway
 kind: request
-status: open
+status: done
 branch: feature/e4-frontend-base
 contract: contracts/openapi/gateway.yaml
 blocks: false
@@ -29,4 +29,11 @@ Actualización (2026-12-16): el usuario confirmó `/auth/callback` como ruta del
 
 ## Respuesta
 
-(La rellena el destinatario: decisión, PR, o motivo del rechazo.)
+Aceptada: la ruta del callback es `/auth/callback` y `SPA_CALLBACK_URL = <SPA_ORIGIN>/auth/callback` (el usuario la confirmó). El gateway ya la usaba, sin cambios de código ni de contrato:
+
+- `apps/gateway/.env.example`: `SPA_CALLBACK_URL=http://localhost:5173/auth/callback` con `SPA_ORIGIN=http://localhost:5173`.
+- `contracts/openapi/gateway.yaml` (`googleLoginCallback`): ejemplos `https://app.qa.example.com/auth/callback#code=…&state=…` y `#error=login_required&state=…`. `.github/workflows/deploy-qa.yml` fija `SPA_CALLBACK_URL=$SPA_ORIGIN/auth/callback`.
+- Prueba: `test/app/auth.routes.test.ts` (`GET /auth/google/callback`) comprueba que redirige a `SPA_CALLBACK_URL` con `#code` y `#state` (o `#error`) en el fragmento, sin query (`search` vacío), ruta `/auth/callback` y sin JWT. Se añadió la aserción de la ruta.
+- `config.ts` valida que `SPA_CALLBACK_URL` sea del origen del SPA y sin fragmento.
+
+El fallback de SPA para `/auth/callback` y `/login` en el hosting es de E6 (`infra/README.md` ya documenta la reescritura a `index.html`).

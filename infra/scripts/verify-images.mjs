@@ -29,6 +29,7 @@ export const images = {
       GOOGLE_CLIENT_SECRET: 'dummy-not-a-secret',
       JWT_SIGNING_KEY: dummySigningKey(),
       TASKS_SERVICE_URL: 'http://127.0.0.1:1',
+      GO_SERVICE_AUTH: 'cloudrun-iam',
       TRUST_PROXY: '1',
     }),
     readyPath: '/.well-known/jwks.json',

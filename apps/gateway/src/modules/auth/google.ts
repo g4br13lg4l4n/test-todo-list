@@ -26,6 +26,15 @@ export class GoogleAuthError extends Error {
   }
 }
 
+/**
+ * El `sub` viaja al JWT y Go lo usa como id de `users/{sub}` en Firestore: Go rechaza (401) el que tenga espacios
+ * laterales, `/`, más de 255 caracteres o sea `.`, `..` o `__x__`. Se descarta aquí para no emitir un token que
+ * Go nunca aceptaría. El `sub` numérico de Google cumple.
+ */
+function isValidUserId(sub: string): boolean {
+  return sub === sub.trim() && sub.length > 0 && sub.length <= 255 && !sub.includes('/') && sub !== '.' && sub !== '..' && !/^__.*__$/.test(sub)
+}
+
 export interface GoogleOidcClient {
   authorizationUrl(params: { state: string; nonce: string; prompt?: 'none' | 'select_account' }): string
   exchangeCode(code: string, nonce: string): Promise<GoogleIdentity>
@@ -93,6 +102,7 @@ export function createGoogleOidcClient(options: GoogleOidcOptions): GoogleOidcCl
         if (payload.nonce !== nonce) throw new Error('nonce distinto')
         const { sub, email, name, email_verified: verified } = payload
         if (!sub || typeof email !== 'string' || !email) throw new Error('faltan claims')
+        if (!isValidUserId(sub)) throw new Error('sub no apto como userId')
         return {
           sub,
           email,

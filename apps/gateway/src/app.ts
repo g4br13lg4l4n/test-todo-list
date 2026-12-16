@@ -1,4 +1,6 @@
 import express, { type Express } from 'express'
+import { createGoogleIdTokenFetcher } from './clients/google-id-token.js'
+import { createCachedIdTokenProvider, type ServiceTokenProvider } from './clients/service-auth.js'
 import { createTasksClient, type TasksClient } from './clients/tasks-client.js'
 import type { Config } from './config.js'
 import { contractPath, loadOpenApi } from './contract/spec.js'
@@ -24,14 +26,22 @@ export interface AppDependencies {
   clock?: () => Date
   /** Solo para pruebas; por defecto se construye con `TASKS_SERVICE_URL`. */
   tasksClient?: TasksClient
+  /** Solo para pruebas: sustituye al ID token de Google. Se ignora con `GO_SERVICE_AUTH=none`. */
+  serviceTokens?: ServiceTokenProvider
 }
 
-export function createApp({ config, google, logger = stderrLogger, clock, tasksClient }: AppDependencies): Express {
+function serviceTokensFor(config: Config, override: ServiceTokenProvider | undefined): ServiceTokenProvider | undefined {
+  if (config.goServiceAuth !== 'cloudrun-iam') return undefined
+  return override ?? createCachedIdTokenProvider({ fetchIdToken: createGoogleIdTokenFetcher(config.goServiceAudience as string) })
+}
+
+export function createApp({ config, google, logger = stderrLogger, clock, tasksClient, serviceTokens }: AppDependencies): Express {
   const gatewaySpec = loadOpenApi(contractPath('gateway.yaml', config.gatewayContractPath))
   const gatewayValidator = new ContractValidator(gatewaySpec, { lenientQuery: ['googleLoginCallback'] })
   const tasksValidator = new ContractValidator(loadOpenApi(contractPath('tasks.yaml', config.tasksContractPath)))
 
   const clockOption = clock ? { clock } : {}
+  const idTokens = serviceTokensFor(config, serviceTokens)
   const keys = createKeyStore(config)
   const sealer = createSealer({ keys, ...clockOption })
   const tokens = createTokenService({ keys, issuer: config.jwtIssuer, audience: config.jwtAudience, ...clockOption })
@@ -41,7 +51,15 @@ export function createApp({ config, google, logger = stderrLogger, clock, tasksC
     keys,
     tokens,
     auth: createAuthService({ google, sealer, tokens, spaCallbackUrl: config.spaCallbackUrl }),
-    tasks: tasksClient ?? createTasksClient({ baseUrl: config.tasksServiceUrl, timeoutMs: config.tasksTimeoutMs, validator: tasksValidator }),
+    tasks:
+      tasksClient ??
+      createTasksClient({
+        baseUrl: config.tasksServiceUrl,
+        timeoutMs: config.tasksTimeoutMs,
+        validator: tasksValidator,
+        logger,
+        ...(idTokens ? { serviceTokens: idTokens } : {}),
+      }),
   }
 
   const app = express()

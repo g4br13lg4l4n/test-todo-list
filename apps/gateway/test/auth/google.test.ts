@@ -130,6 +130,13 @@ describe('exchangeCode', () => {
     ['expirado', () => idToken({ exp: Math.floor(T0.getTime() / 1000) - 3600 })],
     ['sin sub', () => idToken({ sub: undefined })],
     ['sin email', () => idToken({ email: undefined })],
+    // El sub es el id de users/{sub} en Firestore: Go (nota go-a-gateway-verificacion-jwt-go) rechaza estos valores.
+    ['sub con barra', () => idToken({ sub: 'a/b' })],
+    ['sub con espacios laterales', () => idToken({ sub: ' 1234 ' })],
+    ['sub igual a .', () => idToken({ sub: '.' })],
+    ['sub igual a ..', () => idToken({ sub: '..' })],
+    ['sub reservado __x__', () => idToken({ sub: '__id__' })],
+    ['sub de más de 255 caracteres', () => idToken({ sub: '1'.repeat(256) })],
   ])('rechaza un id_token inválido: %s', async (_name, build) => {
     const token = await build()
     const { client } = clientWith(() => ok(token))

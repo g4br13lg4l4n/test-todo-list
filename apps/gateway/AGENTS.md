@@ -27,3 +27,9 @@ Express que autentica al usuario con Google (OIDC), emite el JWT de acceso y ree
 - No accede a Firestore: sin refresh tokens no hay sesiones que guardar.
 
 <!-- /bmad:context -->
+
+## Servicio a servicio (ADR 0002)
+
+- `GO_SERVICE_AUTH=none|cloudrun-iam` (`none` por defecto; `qa` y `prod` no arrancan con `none`). Con `cloudrun-iam`, `clients/tasks-client.ts` añade `X-Serverless-Authorization: Bearer <ID token>` (audiencia = URL base de Go, o `GO_SERVICE_AUDIENCE`) y deja `Authorization` con el JWT del usuario intacto. La caché del token está en `clients/service-auth.ts`; el único código que habla con GCP es `clients/google-id-token.ts`.
+- El ID token nunca va a logs, errores ni respuestas, y si no se puede obtener no se llama a Go sin identidad de servicio: 502 `upstream_unavailable`. Las pruebas usan un proveedor falso (`test/helpers/fake-id-token.ts`); `testEnv` pone `cloudrun-iam` solo cuando la prueba pide `APP_ENV` `qa` o `prod`.
+

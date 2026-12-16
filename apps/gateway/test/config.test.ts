@@ -139,6 +139,51 @@ describe('loadConfig', () => {
   })
 })
 
+describe('autenticación servicio a servicio hacia Go (GO_SERVICE_AUTH)', () => {
+  it('en local es none por defecto y la audiencia no aplica', async () => {
+    const config = loadConfig(await testEnv())
+    expect(config.goServiceAuth).toBe('none')
+    expect(config.goServiceAudience).toBeUndefined()
+  })
+
+  it('con cloudrun-iam la audiencia es la URL base de Go, sin barra final', async () => {
+    const config = loadConfig(await testEnv({ GO_SERVICE_AUTH: 'cloudrun-iam', TASKS_SERVICE_URL: 'https://tasks-abc-uc.a.run.app/' }))
+    expect(config.goServiceAuth).toBe('cloudrun-iam')
+    expect(config.goServiceAudience).toBe('https://tasks-abc-uc.a.run.app')
+  })
+
+  it('GO_SERVICE_AUDIENCE sustituye la audiencia por defecto', async () => {
+    const config = loadConfig(
+      await testEnv({ GO_SERVICE_AUTH: 'cloudrun-iam', TASKS_SERVICE_URL: 'https://tasks.example.com', GO_SERVICE_AUDIENCE: 'https://tasks-abc-uc.a.run.app' }),
+    )
+    expect(config.goServiceAudience).toBe('https://tasks-abc-uc.a.run.app')
+  })
+
+  it('rechaza una GO_SERVICE_AUDIENCE que no es una URL http(s)', () => {
+    expect(() => loadConfig(awaitedEnv({ GO_SERVICE_AUTH: 'cloudrun-iam', GO_SERVICE_AUDIENCE: 'tasks' }))).toThrow('GO_SERVICE_AUDIENCE')
+  })
+
+  it('rechaza un valor desconocido', () => {
+    expect(() => loadConfig(awaitedEnv({ GO_SERVICE_AUTH: 'iam' }))).toThrow('GO_SERVICE_AUTH')
+  })
+
+  it.each(['qa', 'prod'] as const)('en %s se niega a arrancar con GO_SERVICE_AUTH=none', async (appEnv) => {
+    const overrides = { APP_ENV: appEnv, JWT_AUDIENCE: `todo-list-api-${appEnv}`, GO_SERVICE_AUTH: 'none' }
+    expect(() => loadConfig(awaitedEnv(overrides))).toThrow(ConfigError)
+    expect(() => loadConfig(awaitedEnv(overrides))).toThrow('GO_SERVICE_AUTH')
+  })
+
+  it.each(['qa', 'prod'] as const)('en %s tampoco arranca si GO_SERVICE_AUTH falta (el valor por defecto es none)', (appEnv) => {
+    const overrides = { APP_ENV: appEnv, JWT_AUDIENCE: `todo-list-api-${appEnv}`, GO_SERVICE_AUTH: undefined }
+    expect(() => loadConfig(awaitedEnv(overrides))).toThrow('GO_SERVICE_AUTH')
+  })
+
+  it.each(['qa', 'prod'] as const)('en %s arranca con cloudrun-iam', async (appEnv) => {
+    const config = loadConfig(await testEnv({ APP_ENV: appEnv, JWT_AUDIENCE: `todo-list-api-${appEnv}`, GO_SERVICE_AUTH: 'cloudrun-iam' }))
+    expect(config.goServiceAuth).toBe('cloudrun-iam')
+  })
+})
+
 // `testEnv` es asíncrono por la generación de claves; para casos sincrónicos se reutiliza un entorno base.
 const baseEnv = await testEnv()
 function awaitedEnv(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
