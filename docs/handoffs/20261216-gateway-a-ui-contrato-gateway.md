@@ -2,7 +2,7 @@
 from: gateway
 to: ui
 kind: notice
-status: acknowledged
+status: done
 branch: feature/e1-contrato-tasks
 contract: contracts/openapi/gateway.yaml
 blocks: false
@@ -62,3 +62,5 @@ Hecho en E4 (base técnica, sin comportamiento de producto):
 - Specs en `draft`: `docs/specs/web/login.md` y `docs/specs/web/layout-header.md`, que reflejan las cuatro decisiones cerradas y el mapa de errores por `code`.
 
 Pendiente: login, política ante `401`, header y logout (se implementan tras la aprobación del usuario). La ruta del callback se pide en `20261216-ui-a-gateway-ruta-callback-spa.md`.
+
+Cerrada en E4 (rama `feature/e4-login-header`): login con PKCE y canje del código (`/auth/callback`, `src/features/auth/`), JWT solo en memoria, política ante 401 con tope de 2 intentos (contador dentro del `state`), header con `getMe` ("Nombre | correo") y cierre de sesión con modal de confirmación (`src/features/layout/`). Los criterios verificables de esta nota tienen prueba: canje PKCE y `state` distinto aborta (`callback-page.test.tsx`), JWT ausente de localStorage, sessionStorage, URL e historial (`no-token-persistence.test.tsx`), logout sin peticiones (`logout.test.tsx`), textos de error por `code` (`error-messages.test.tsx`) y 401 (`unauthorized-policy.test.tsx`). La trazabilidad AC → prueba está en `docs/specs/web/login.md` y `layout-header.md`. Diferencia a señalar: el contrato (`Unauthorized`) habla de reintentar "una vez"; la spec aprobada fija un máximo de 2 intentos consecutivos y solo con el JWT caducado según el reloj local.

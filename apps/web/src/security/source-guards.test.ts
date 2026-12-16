@@ -50,6 +50,13 @@ describe('guardas del código de producción', () => {
     expect(offenders).toEqual([])
   })
 
+  it('AC-28 (login): ninguna dirección del gateway ni URL absoluta escrita en el código; la base sale de VITE_GATEWAY_URL', () => {
+    const offenders = production.filter(({ text }) => /https?:\/\/|\blocalhost\b|127\.0\.0\.1/.test(text)).map(({ path }) => path)
+
+    expect(offenders).toEqual([])
+    expect(production.some(({ text }) => text.includes('VITE_GATEWAY_URL'))).toBe(true)
+  })
+
   it('ningún código usa innerHTML, outerHTML, dangerouslySetInnerHTML ni eval', () => {
     const offenders = production
       .filter(({ text }) => /\b(innerHTML|outerHTML|dangerouslySetInnerHTML|insertAdjacentHTML)\b|\beval\s*\(/.test(text))

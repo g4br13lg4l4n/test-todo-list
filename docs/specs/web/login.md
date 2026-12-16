@@ -1,6 +1,6 @@
 ---
 feature: login
-status: approved           # draft | approved | implemented. Aprobada por el usuario el 2026-12-16 (la aprobación es suya, no del agente).
+status: implemented        # draft | approved | implemented. Aprobada por el usuario el 2026-12-16; implementada en E4 con todos los AC en verde.
 requirements: [RF-01, RF-08, RNF-05, RNF-03]
 api: [startGoogleLogin, googleLoginCallback, exchangeToken, getMe]
 ---
@@ -143,36 +143,36 @@ Sally (`bmad-agent-ux-designer`) no estuvo disponible al redactar la spec. El us
 Ninguna: el máximo de 2 intentos (contador dentro del `state`), la marca de logout por pestaña, la ruta del callback, el canje sin reintento, el nombre de la variable y los puntos de UX están cerrados por el usuario. A la espera de que el usuario pase la spec a `approved`.
 
 ## Trazabilidad
-Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de organización. Todas usan MSW derivado de `gateway.yaml` (`src/test/msw/contract-handlers.ts`).
+Cada AC tiene prueba en verde (E4). Todas usan MSW derivado de `gateway.yaml` (`src/test/msw/contract-handlers.ts`).
 
-| AC | Requisito | operationId | Prueba (por escribir) |
+| AC | Requisito | operationId | Prueba |
 |---|---|---|---|
-| AC-01 | RF-01, RF-08 | startGoogleLogin | `src/features/auth/silent-login.test.tsx` › arranque sin JWT |
-| AC-02 | RF-08 | — | `src/features/auth/silent-login.test.tsx` › marca de logout |
-| AC-03 | RF-01 | — | `src/features/auth/protected-route.test.tsx` › sin JWT no hay contenido ni llamadas |
-| AC-04 | RF-01 | — | `src/features/auth/login-page.test.tsx` › autenticado redirige |
-| AC-05 | RF-01 | — | `src/features/auth/login-page.test.tsx` › solo título y botón |
-| AC-06 | RF-01 | startGoogleLogin | `src/features/auth/pkce.test.ts` › verifier, challenge y state con sufijo `-n0` |
-| AC-07 | RF-01, RNF-05 | startGoogleLogin | `src/features/auth/login-page.test.tsx` › navega con los parámetros PKCE |
-| AC-08 | RF-01 | — | `src/features/auth/login-page.test.tsx` › botón en loading |
-| AC-09 | RNF-05 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › limpia el fragmento |
-| AC-10 | RNF-05 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › borra state y verifier |
-| AC-11 | RNF-05 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › state inválido no canjea |
-| AC-12 | RF-01 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › sin fragmento |
-| AC-13 | RF-01 | exchangeToken | `src/features/auth/callback-page.test.tsx` › canje con el verifier original |
-| AC-14 | RF-01, RNF-05 | exchangeToken | `src/features/auth/callback-page.test.tsx` › guarda JWT y navega |
-| AC-15 | RF-01 | exchangeToken | `src/features/auth/callback-page.test.tsx` › invalid_grant |
-| AC-16 | RF-01 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › login_required |
-| AC-17 | RF-01 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › access_denied y server_error |
-| AC-18 | RF-01 | exchangeToken | `src/features/auth/callback-page.test.tsx` › fallo del canje: una sola petición, sin reintento y con botón de login |
-| AC-19 | RNF-05 | exchangeToken | `src/features/auth/no-token-persistence.test.tsx` › ninguna clave contiene el JWT |
-| AC-20 | RNF-05 | exchangeToken | `src/features/auth/no-token-persistence.test.tsx` › no quedan state ni verifier |
-| AC-21 | RNF-05 | getMe | `src/api/client.test.ts` › Authorization Bearer sin credentials (existe) y `src/features/auth/session.test.ts` |
-| AC-22 | RF-08 | getMe | `src/features/auth/unauthorized-policy.test.tsx` › descarta el JWT |
-| AC-23 | RF-08 | getMe, startGoogleLogin | `src/features/auth/unauthorized-policy.test.tsx` › JWT expirado y menos de 2 intentos: reintento silencioso |
-| AC-24 | RF-08 | getMe | `src/features/auth/unauthorized-policy.test.tsx` › JWT vigente o logout: sin reintento |
-| AC-25 | RNF-05 | exchangeToken | `src/features/auth/error-messages.test.tsx` › texto por código |
-| AC-26 | RF-08 | getMe, startGoogleLogin | `src/features/auth/unauthorized-policy.test.tsx` › tope de 2 intentos entre recargas (simula la redirección a Google con el contador en el `state`) |
-| AC-27 | RF-08 | getMe | `src/features/auth/unauthorized-policy.test.tsx` › el contador se reinicia con 2xx, login y logout |
-| AC-28 | RNF-03 | startGoogleLogin | `src/api/client.test.ts` y `src/features/auth/login-page.test.tsx` › base solo de `VITE_GATEWAY_URL` |
-| AC-29 | RF-08 | getMe, startGoogleLogin | `src/features/auth/unauthorized-policy.test.tsx` › el contador viaja en el sufijo del `state` y no se escribe otra clave |
+| AC-01 | RF-01, RF-08 | startGoogleLogin | `src/features/auth/silent-login.test.tsx` › AC-01 (una sola navegación, parámetros, StrictMode) |
+| AC-02 | RF-08 | — | `src/features/auth/silent-login.test.tsx` › AC-02; `src/features/layout/logout.test.tsx` › AC-14 |
+| AC-03 | RF-01 | — | `src/features/auth/protected-route.test.tsx` › AC-03 (sin JWT no hay contenido ni llamadas) |
+| AC-04 | RF-01 | — | `src/features/auth/login-page.test.tsx` › AC-04 |
+| AC-05 | RF-01 | — | `src/features/auth/login-page.test.tsx` › AC-05 (solo título y botón; sin re-login silencioso) |
+| AC-06 | RF-01 | startGoogleLogin | `src/features/auth/pkce.test.ts` › AC-06 (verifier, challenge con el vector de RFC 7636, state con sufijo `-n0`) |
+| AC-07 | RF-01, RNF-05 | startGoogleLogin | `src/features/auth/login-page.test.tsx` › AC-07 (navega con los parámetros PKCE, sin fetch ni prompt) |
+| AC-08 | RF-01 | — | `src/features/auth/login-page.test.tsx` › AC-08 |
+| AC-09 | RNF-05 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › AC-09 (el fragmento ya no está cuando sale el canje) |
+| AC-10 | RNF-05 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › AC-10 (éxito y errores); `src/features/auth/no-token-persistence.test.tsx` › AC-20 |
+| AC-11 | RNF-05 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › AC-11 |
+| AC-12 | RF-01 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › AC-12 |
+| AC-13 | RF-01 | exchangeToken | `src/features/auth/callback-page.test.tsx` › AC-13 (cuerpo exacto con el verifier original) |
+| AC-14 | RF-01, RNF-05 | exchangeToken | `src/features/auth/callback-page.test.tsx` › AC-14 (JWT en memoria, marca de logout, vigencia, historial) |
+| AC-15 | RF-01 | exchangeToken | `src/features/auth/callback-page.test.tsx` › AC-15 |
+| AC-16 | RF-01 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › AC-16 |
+| AC-17 | RF-01 | googleLoginCallback | `src/features/auth/callback-page.test.tsx` › AC-17 |
+| AC-18 | RF-01 | exchangeToken | `src/features/auth/callback-page.test.tsx` › AC-18 (una sola petición, sin reintento, con botón; StrictMode; flujo nuevo) |
+| AC-19 | RNF-05 | exchangeToken | `src/features/auth/no-token-persistence.test.tsx` › AC-19; `src/features/auth/session.test.ts` › AC-14 |
+| AC-20 | RNF-05 | exchangeToken | `src/features/auth/no-token-persistence.test.tsx` › AC-20; `src/features/auth/callback-page.test.tsx` › AC-10 |
+| AC-21 | RNF-05 | getMe | `src/features/auth/session-api.test.ts` › AC-21; `src/api/client.test.ts` › Authorization Bearer sin credentials; `src/security/source-guards.test.ts` › sin cookies ni credentials: include |
+| AC-22 | RF-08 | getMe | `src/features/auth/session-api.test.ts` › AC-22; `src/features/auth/unauthorized-policy.test.tsx` › AC-22 |
+| AC-23 | RF-08 | getMe, startGoogleLogin | `src/features/auth/unauthorized-policy.test.tsx` › AC-23 (JWT caducado o inexistente, menos de 2 intentos) |
+| AC-24 | RF-08 | getMe | `src/features/auth/unauthorized-policy.test.tsx` › AC-24 (JWT vigente o logout: sin reintento) |
+| AC-25 | RNF-05 | exchangeToken | `src/features/auth/error-messages.test.tsx` › AC-25; `src/features/auth/callback-page.test.tsx` › AC-25 (el message del servidor no se muestra) |
+| AC-26 | RF-08 | getMe, startGoogleLogin | `src/features/auth/unauthorized-policy.test.tsx` › AC-26 y AC-29 (tope de 2 intentos entre recargas simuladas) |
+| AC-27 | RF-08 | getMe | `src/features/auth/unauthorized-policy.test.tsx` › reinicio del contador (2xx, botón, logout); `src/features/auth/session-api.test.ts` › AC-27 |
+| AC-28 | RNF-03 | startGoogleLogin | `src/features/auth/config.test.ts`; `src/features/auth/login-page.test.tsx` › AC-28; `src/features/auth/session-api.test.ts` › AC-28; `src/security/source-guards.test.ts` › AC-28 |
+| AC-29 | RF-08 | getMe, startGoogleLogin | `src/features/auth/unauthorized-policy.test.tsx` › AC-29; `src/features/auth/callback-page.test.tsx` › AC-29; `src/features/auth/pkce.test.ts` › AC-29 |

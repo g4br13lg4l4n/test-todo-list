@@ -1,11 +1,12 @@
-import { render, screen } from '@testing-library/react'
-import { createMemoryHistory } from '@tanstack/react-router'
-import { describe, expect, it } from 'vitest'
-import { App } from './App'
+import { screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { renderApp } from '../test/render-app'
 
-describe('App (base técnica, sin comportamiento de producto)', () => {
-  it('monta el router y el proveedor de TanStack Query en "/"', async () => {
-    render(<App history={createMemoryHistory({ initialEntries: ['/'] })} />)
+vi.mock('../features/auth/navigation', () => ({ redirectTo: vi.fn() }))
+
+describe('App', () => {
+  it('monta el router y el proveedor de TanStack Query: sin sesión, "/login" muestra el título', async () => {
+    renderApp({ path: '/login' })
 
     expect(await screen.findByRole('heading', { name: 'TO-DO List' })).toBeInTheDocument()
   })

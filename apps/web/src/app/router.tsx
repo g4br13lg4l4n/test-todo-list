@@ -6,22 +6,35 @@ import {
   createRouter,
   type RouterHistory,
 } from '@tanstack/react-router'
+import { CallbackPage } from '../features/auth/CallbackPage'
+import { LoginPage } from '../features/auth/LoginPage'
+import { ProtectedRoute } from '../features/auth/ProtectedRoute'
+import { AppLayout } from '../features/layout/AppLayout'
 
-// Árbol por código (sin generador de rutas): no hay pantallas de producto hasta que las
-// specs de `docs/specs/web/` pasen a `approved`.
+// Árbol por código (sin generador de rutas). `/login` y `/auth/callback` son públicas; el resto
+// cuelga de la ruta protegida, que exige el JWT en memoria (login.md).
 const rootRoute = createRootRoute({ component: () => <Outlet /> })
 
-const indexRoute = createRoute({
+const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginPage })
+
+const callbackRoute = createRoute({ getParentRoute: () => rootRoute, path: '/auth/callback', component: CallbackPage })
+
+const protectedRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/',
+  id: 'protected',
   component: () => (
-    <main className="mx-auto max-w-2xl p-6">
-      <h1 className="text-2xl font-semibold">TO-DO List</h1>
-    </main>
+    <ProtectedRoute>
+      <AppLayout>
+        <Outlet />
+      </AppLayout>
+    </ProtectedRoute>
   ),
 })
 
-const routeTree = rootRoute.addChildren([indexRoute])
+// El contenido (listado de tareas) llega con las specs de E5.
+const indexRoute = createRoute({ getParentRoute: () => protectedRoute, path: '/', component: () => null })
+
+const routeTree = rootRoute.addChildren([loginRoute, callbackRoute, protectedRoute.addChildren([indexRoute])])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, ...(history ? { history } : {}) })

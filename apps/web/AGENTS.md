@@ -27,3 +27,12 @@ SPA React + Vite 8 con TanStack (Query + Router), Tailwind y Font Awesome. Regla
 - Scripts del paquete: `lint` (ESLint + `tsc`), `test` (Vitest con cobertura, umbral en `src/libs`), `build` (`tsc` + `vite build`), `gen:api` y `check:api` (regeneran o comprueban `src/api/schema.d.ts` desde `gateway.yaml`; un test falla si está desactualizado). Los handlers de MSW salen de `gateway.yaml` (`src/test/msw/contract-handlers.ts`). Solo `src/security/browser-storage.ts` toca `sessionStorage` (ESLint y un test lo exigen); `localStorage`, `indexedDB` y `document.cookie` están prohibidos.
 
 <!-- /bmad:context -->
+
+## Implementación de E4 (login y header)
+
+Specs `login.md` y `layout-header.md` implementadas (ver su tabla de trazabilidad). Sin dependencias nuevas.
+
+- `src/features/auth/`: sesión en memoria (`session.ts`, variable de módulo; el JWT nunca sale de ahí), PKCE y `state` con el contador `-n<k>` (`pkce.ts`), inicio de login (`login.ts`; navega con `navigation.ts`, aislado para las pruebas), callback (`callback.ts`, `CallbackPage`), política ante 401 (`unauthorized-policy.ts`) y el cliente con sesión (`session-api.ts`: `Authorization: Bearer`, 2xx reinicia el contador, 401 aplica la política). La base del gateway sale solo de `VITE_GATEWAY_URL` (`config.ts`); `.env.example` lo documenta.
+- `src/features/layout/`: `AppLayout` (header y `<main>`), `UserMenu` (`getMe`, "Nombre | correo"), `LogoutControl` y `logout.ts` (marca de logout, cancelar y vaciar la caché de TanStack Query, descartar el JWT, `replace` a `/login`). Sin endpoint de logout: no hay petición.
+- `Modal` en `@libs`: genérico (foco inicial por `initialFocusRef`, foco atrapado, fondo `inert`, Escape, click fuera, devolución del foco, bloqueo de scroll, solo texto). Lo reutilizará la confirmación de eliminar de E5 con `role="alertdialog"`.
+- Rutas: `/login` y `/auth/callback` públicas; el resto cuelga de la ruta protegida (`ProtectedRoute`). Pruebas con `renderApp` (`src/test/render-app.tsx`): `VITE_GATEWAY_URL` se repone antes de cada prueba con el origen del contrato (`src/test/setup.ts`).
