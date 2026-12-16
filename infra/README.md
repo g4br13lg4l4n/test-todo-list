@@ -251,20 +251,28 @@ Variables del repositorio de GitHub (aplicadas el 2026-12-16; ninguna es secreta
 | `GATEWAY_PUBLIC_URL` | `https://todo-list-gateway-qa-703455240307.us-central1.run.app` |
 | `TASKS_SERVICE_URL` | `https://todo-list-tasks-qa-703455240307.us-central1.run.app` |
 | `SPA_PUBLIC_URL` | `https://test-todo-list-517917.web.app` |
-| `GOOGLE_CLIENT_ID` | **pendiente** (ver abajo) |
+| `GOOGLE_CLIENT_ID` | `703455240307-gnngg44khf8rg7om18a4e4ksg68gmhha.apps.googleusercontent.com` (no es secreto) |
 
 Las URLs de Cloud Run se calcularon con el formato determinista `https://<servicio>-<número de proyecto>.<región>.run.app`.
 Tras el primer despliegue hay que comprobar que coinciden con las que muestra `gcloud run services describe`; si difieren,
 corregir `GATEWAY_PUBLIC_URL` y `TASKS_SERVICE_URL` (el `iss` del JWT y el `connect-src` dependen de la primera).
 
-### Pendiente antes del primer despliegue
+### Primer despliegue (2026-12-16) y lo que sigue pendiente
 
-1. **Cliente OAuth de Google** (consola, sin comando `gcloud`): el secreto ya está en Secret Manager, falta publicar el ID como
-   variable `GOOGLE_CLIENT_ID`. El cliente debe tener el redirect autorizado
-   `https://todo-list-gateway-qa-703455240307.us-central1.run.app/auth/google/callback`.
-   Con esa variable puesta, el workflow deja de omitirse: el siguiente push a `QA` (o `workflow_dispatch`) despliega.
-2. Verificar que el valor de `JWT_SIGNING_KEY` es una clave privada EC P-256 en PEM (el gateway no arranca si no).
-3. Las cuatro comprobaciones del ADR 0002 con el primer despliegue (cabecera `X-Serverless-Authorization`).
+`GOOGLE_CLIENT_ID` se publicó como variable del repositorio y el workflow se lanzó a mano (`workflow_dispatch` sobre `QA`):
+los siete jobs terminaron en verde, incluida la verificación de seguridad del ambiente (RNF-05).
+
+Comprobado después con `gcloud` y `curl`:
+- tasks (`todo-list-tasks-qa`) es privado: `roles/run.invoker` solo para `gateway-qa@`; una llamada sin credenciales responde 403.
+- El gateway sirve el JWKS (ES256, P-256) en `GATEWAY_PUBLIC_URL` y responde 401 a `/tasks` sin token.
+- El SPA responde 200 en Firebase Hosting con `Content-Security-Policy-Report-Only`, `X-Frame-Options: DENY` y HSTS.
+- Las URLs deterministas de las variables responden; `gcloud` muestra además la forma `https://<servicio>-z22idfzg7q-uc.a.run.app`.
+
+Sigue **sin verificar**, porque exige un navegador y una cuenta de Google:
+1. El flujo de login completo (redirect autorizado del cliente OAuth, canje, callback del SPA).
+2. La primera llamada real del gateway a tasks con el ID token en `X-Serverless-Authorization` (las cuatro comprobaciones del
+   ADR 0002), incluido que Cloud Run acepte como audiencia la URL determinista de `TASKS_SERVICE_URL`.
+3. Revisar las violaciones de CSP en Report-Only antes de pasar `CSP_ENFORCE=true`.
 
 ## IAM servicio a servicio (ADR 0002, opción A)
 
