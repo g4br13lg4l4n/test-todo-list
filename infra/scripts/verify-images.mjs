@@ -103,8 +103,9 @@ export function isNonRoot(user) {
 
 /** UID real del proceso principal (lo ve el kernel; funciona también en imágenes sin shell). */
 export async function runningUid(id) {
-  const out = await docker(['top', id, '-eo', 'uid'])
-  return out.split('\n').slice(1).map((line) => line.trim()).filter(Boolean)
+  const out = await docker(['top', id, '-eo', 'pid,uid'])
+  // `docker top` exige la columna pid; la segunda columna es el UID.
+  return out.split('\n').slice(1).map((line) => line.trim().split(/\s+/)[1]).filter(Boolean)
 }
 
 async function main() {

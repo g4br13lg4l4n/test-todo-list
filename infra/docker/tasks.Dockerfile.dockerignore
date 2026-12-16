@@ -1,0 +1,10 @@
+# Solo hace falta services/tasks (ver tasks.Dockerfile). BuildKit usa este archivo por su nombre.
+*
+!services/tasks/go.mod
+!services/tasks/go.sum
+!services/tasks/cmd/**
+!services/tasks/internal/**
+!services/tasks/doc.go
+**/*_test.go
+**/.env
+**/.env.*
