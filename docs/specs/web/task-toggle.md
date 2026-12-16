@@ -1,6 +1,6 @@
 ---
 feature: task-toggle
-status: approved              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-07, RNF-03, RNF-05]
 api: [updateTask]
 ---
@@ -97,10 +97,15 @@ Lo que bloquea la aprobación:
 2. **PA-2. Pérdida de estado ante un `401` con re-login.** Es la pregunta PA-4 de `tasks-list.md`: tras el re-login la página se recarga y el cambio pendiente no se reenvía; el usuario debe repetir el click. ¿Se acepta?
 3. **PA-3. Área clicable.** RF-07 dice "click sobre el elemento": se propone el `<li>` completo. ¿Se acepta, o solo indicador y título?
 
-## Trazabilidad
-Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de organización. Usan MSW derivado de `gateway.yaml` (`contractResponse('updateTask', { status, example })`).
+## Dudas de implementación (E5)
+Lo que la spec dejó abierto o ambiguo al implementarla. No se cambió el comportamiento de la spec: se anota la decisión tomada y el usuario la confirma o la corrige.
+- **D-1. Alcance de "ignorar clicks".** AC-09 habla de una operación pendiente de alternar; implementado para cualquier operación en vuelo sobre la tarea (editar, eliminar, alternar), y la tarea en creación tampoco responde (AC-10).
+- **D-2. Doble guarda.** Además del estado pintado, el manejador consulta las mutaciones pendientes de la caché: dos clicks tan seguidos que el estado optimista aún no se pintó cuentan como uno.
 
-| AC | Requisito | operationId | Prueba (por escribir) |
+## Trazabilidad
+Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`contractResponse('updateTask', { status, example })`).
+
+| AC | Requisito | operationId | Prueba |
 |---|---|---|---|
 | AC-01 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › un click envía solo completed opuesto |
 | AC-02 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › Editar y Eliminar no alternan |
@@ -119,8 +124,8 @@ Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de or
 | AC-15 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › sin reintento automático |
 | AC-16 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › el rollback solo toca la tarea afectada |
 | AC-17 | RF-08 | updateTask | `src/features/tasks/toggle-task.test.tsx` › 401 delega en la política y no reenvía |
-| AC-18 | RNF-05 | updateTask | `src/features/tasks/xss.test.tsx` › payload XSS como texto en completada |
+| AC-18 | RNF-05 | updateTask | `src/features/tasks/xss.test.tsx` › payload XSS como texto en completada; `src/features/tasks/TaskItem.test.tsx` › nombres accesibles |
 | AC-19 | RNF-05 | updateTask | `src/features/tasks/no-persistence.test.tsx` › nada en el almacenamiento |
 | AC-20 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › teclado: Espacio y Enter, una petición |
 | AC-21 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › el foco se conserva |
-| AC-22 | RF-07 | — | `src/features/tasks/TaskItem.test.tsx` › estado por aria-checked, sin alerta |
+| AC-22 | RF-07 | — | `src/features/tasks/TaskItem.test.tsx` › estado por aria-checked, sin alerta; `src/features/tasks/toggle-task.test.tsx` › AC-22 |

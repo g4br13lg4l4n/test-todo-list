@@ -1,6 +1,6 @@
 ---
 feature: tasks-list
-status: approved              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-03, RNF-03, RNF-05]
 api: [listTasks]
 ---
@@ -114,28 +114,33 @@ Lo que bloquea la aprobación:
 3. **PA-3. Avisos de operaciones de escritura.** Las cuatro specs usan una región de avisos común sobre la lista. ¿Se acepta ese mecanismo?
 4. **PA-4. Sesión que caduca a mitad de uso.** El JWT dura 15 min y no hay refresh. Al primer `401` con JWT caducado, la política de `login.md` navega a Google y la página se recarga: se pierde lo no guardado (texto escrito en el formulario) y la mutación que falló no se reenvía. ¿Se acepta esta limitación en la Fase 1? (Es la misma pregunta de las demás specs de tareas.)
 
-## Trazabilidad
-Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de organización. Usan MSW derivado de `gateway.yaml` (`contractResponse('listTasks', …)`).
+## Dudas de implementación (E5)
+Lo que la spec dejó abierto o ambiguo al implementarla. No se cambió el comportamiento de la spec: se anota la decisión tomada y el usuario la confirma o la corrige.
+- **D-1. Caché tras un `401`.** `task-edit-delete.md` AC-27 habla de "se descarta la caché con la política de `login.md`", pero esa política (implementada en E4) solo descarta el JWT y cancela las consultas; no vacía la caché de TanStack Query (eso lo hace el logout explícito). Implementado lo que dice `login.md`: tras el `401` la ruta protegida lleva a `/login` y la caché solo vive en memoria hasta el siguiente re-login, que recarga la página. ¿Debe la política ante `401` vaciar también la caché de tareas?
+- **D-2. Crear con la lista aún cargando o en error.** Las specs de crear suponen que la lista está visible. Implementado: el formulario funciona siempre y la creación se confirma o se revierte igual, pero la tarea optimista solo se ve cuando la lista está cargada (con el spinner o el error en su lugar, el refresco posterior la trae).
 
-| AC | Requisito | operationId | Prueba (por escribir) |
+## Trazabilidad
+Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`contractResponse('listTasks', …)`).
+
+| AC | Requisito | operationId | Prueba |
 |---|---|---|---|
-| AC-01 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › una petición con Bearer y sin parámetros |
-| AC-02 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › estado de carga |
-| AC-03 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › estado vacío |
-| AC-04 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › lista en el orden de la API |
-| AC-05 | RF-03 | listTasks | `src/features/tasks/TaskItem.test.tsx` › descripción opcional |
-| AC-06 | RF-03 | listTasks | `src/features/tasks/format-date.test.ts` › dd-mmm-yy y hh:mm |
-| AC-07 | RF-03, RF-07 | listTasks | `src/features/tasks/TaskList.test.tsx` › no reordena al completar |
+| AC-01 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › carga y petición: una sola petición con Bearer y sin parámetros |
+| AC-02 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › carga y petición: estado de carga |
+| AC-03 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › estado vacío con formulario disponible |
+| AC-04 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › un `<li>` por tarea en el orden de la API |
+| AC-05 | RF-03 | listTasks | `src/features/tasks/TaskItem.test.tsx` › descripción opcional (AC-05 y S-4) |
+| AC-06 | RF-03 | listTasks | `src/features/tasks/format-date.test.ts` › dd-mmm-yy y hh:mm, zona del navegador; `src/features/tasks/TaskItem.test.tsx` › fecha de creación |
+| AC-07 | RF-03, RF-07 | listTasks | `src/features/tasks/toggle-task.test.tsx` › AC-07: 200 sustituye, conserva posición y reconcilia |
 | AC-08 | RF-03, RF-07 | listTasks | `src/features/tasks/TaskItem.test.tsx` › completedAt omitido o null |
 | AC-09 | RNF-05 | listTasks | `src/features/tasks/TaskItem.test.tsx` › payload XSS como texto |
 | AC-10 | RNF-05 | listTasks | `src/features/tasks/TaskItem.test.tsx` › URL y javascript: sin enlaces |
-| AC-11 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › error con reintento |
+| AC-11 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › error con alerta y "Reintentar", sin el message del servidor |
 | AC-12 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › 502 y 504 |
 | AC-13 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › 400 inesperado |
 | AC-14 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › respuesta malformada |
 | AC-15 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › reintentar |
 | AC-16 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › sin reintento automático |
-| AC-17 | RF-03, RF-04 | listTasks | `src/features/tasks/TaskList.test.tsx` › el formulario sigue operativo con error |
+| AC-17 | RF-03, RF-04 | listTasks | `src/features/tasks/TaskList.test.tsx` › el formulario y el header siguen operativos con error |
 | AC-18 | RF-08 | listTasks | `src/features/tasks/TaskList.test.tsx` › 401 delega en la política |
 | AC-19 | RF-01 | listTasks | `src/features/tasks/TaskList.test.tsx` › sin JWT no hay petición |
 | AC-20 | RF-08, RNF-05 | listTasks | `src/features/tasks/TaskList.test.tsx` › logout vacía la caché y descarta respuestas tardías |
