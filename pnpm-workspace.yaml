@@ -1,2 +1,9 @@
 packages:
   - apps/*
+
+# pnpm 12 no ejecuta scripts de build de dependencias sin decisión explícita.
+# esbuild (lo usan vitest y tsx) funciona con su binario precompilado sin postinstall;
+# @scarf/scarf (de swagger-ui-dist) solo envía telemetría. Ninguno necesita ejecutarse.
+allowBuilds:
+  esbuild: false
+  '@scarf/scarf': false
