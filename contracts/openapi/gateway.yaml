@@ -1,0 +1,1129 @@
+openapi: 3.1.0
+
+info:
+  title: TO-DO List API (contrato público del gateway)
+  version: 1.0.0
+  summary: API pública que consume el SPA; autentica con Google y reenvía las tareas al servicio Go.
+  description: |
+    Contrato **público** del gateway (`apps/gateway`), la única API que ve el
+    SPA (`apps/web`). Es la fuente de verdad de la API pública (RNF-04): el
+    contrato cambia antes que el código y cada cambio viaja con un handoff
+    `notice` a `ui` (`docs/handoffs/`). Las tareas se delegan en el contrato
+    interno `contracts/openapi/tasks.yaml`, que el SPA nunca consume.
+
+    Cubre RF-01 (login con Google), RF-02 (nombre en el header), RF-03 a RF-07
+    (tareas) y RF-08 (cierre de sesión, solo del cliente), más RNF-04 y RNF-05.
+
+    ## Autenticación sin cookies (ADR 0001)
+
+    1. El SPA genera un `code_verifier` y su `code_challenge` (PKCE, S256) y
+       navega a `GET /auth/google` con el `code_challenge` y un `state` propio.
+    2. El gateway redirige a Google (OIDC, flujo code). Google vuelve a
+       `GET /auth/google/callback`.
+    3. El callback redirige al SPA con un **código firmado de 60 s como máximo**,
+       ligado al `code_challenge`, en el fragmento de la URL. **Nunca lleva el
+       JWT**: ningún JWT viaja en una URL, ni en query ni en `Location`.
+    4. El SPA canjea el código con `POST /auth/token` y su `code_verifier`; el
+       JWT de acceso llega **en el cuerpo de la respuesta**.
+    5. El SPA guarda el JWT solo en memoria y lo envía como
+       `Authorization: Bearer <JWT>` (esquema `bearerAuth`).
+
+    **No hay refresh token, sesión en servidor ni cookies**: ninguna respuesta
+    lleva `Set-Cookie` y ninguna petición lee cookies. **No existe endpoint de
+    logout ni de refresh**: el logout (RF-08) es solo del cliente, que descarta
+    el JWT. El JWT emitido no se revoca y vale hasta expirar (15 min). Tras un
+    JWT expirado o un logout explícito el SPA vuelve a la pantalla de login; el
+    re-login silencioso usa `GET /auth/google?prompt=none`.
+
+    ## Claims del JWT de acceso
+
+    ES256, 15 min. Cabecera JOSE: `alg` (`ES256`), `typ` (`JWT`) y `kid` (clave
+    publicada en `GET /.well-known/jwks.json`). Payload:
+
+    | Claim | Valor |
+    |---|---|
+    | `iss` | Variable `JWT_ISSUER`: URL pública del gateway del ambiente, sin barra final. Local `http://localhost:3000`; QA el host de `servers` (p. ej. `https://gateway.qa.example.com`). |
+    | `aud` | Variable `JWT_AUDIENCE`, una cadena por ambiente: `todo-list-api-local`, `todo-list-api-qa`, `todo-list-api-prod`. Un token de QA no sirve en PROD. |
+    | `sub` | `userId`: el `sub` de Google tal cual (cadena opaca). Go lo usa como `users/{sub}`. |
+    | `exp` / `iat` | Segundos Unix; `exp` = `iat` + 900. |
+    | `jti` | UUID v4 único por token. |
+    | `name`, `email`, `picture` | Datos del perfil de Google que sirven a `GET /me` (`picture` es opcional). Go los ignora. |
+
+    El gateway no mantiene estado: la identidad de `GET /me` sale de estos claims,
+    sin llamar a Google ni a Firestore. Go verifica `alg`, `iss`, `aud`, `exp` y
+    firma con el JWKS, con los mismos `JWT_ISSUER` y `JWT_AUDIENCE`.
+
+    ## Errores
+
+    Todas las respuestas de error usan el esquema `Error` (`code` estable y
+    `message`; `details` solo con `validation_failed`), coherente con el de
+    `tasks.yaml`. Mapeo de los códigos de Go a la API pública:
+
+    | Go (`tasks.yaml`) | Público |
+    |---|---|
+    | `invalid_request` (400) | 400 `invalid_request` |
+    | `unauthorized` (401) | 401 `unauthorized`, con `WWW-Authenticate: Bearer` |
+    | `task_not_found` (404) | 404 `task_not_found`: idéntico para una tarea inexistente y para una de otro usuario, sin pistas de existencia |
+    | `validation_failed` (422) | 422 `validation_failed` con `details` |
+    | `internal_error` (500) | 500 `internal_error` con mensaje genérico; el detalle solo va a los logs |
+    | Go inaccesible o respuesta que incumple `tasks.yaml` | 502 `upstream_unavailable` |
+    | Go no responde a tiempo | 504 `upstream_timeout` |
+
+    Códigos propios del gateway: `invalid_grant` (400, canje del código fallido)
+    y `payload_too_large` (413). La validación de entradas distingue dos niveles,
+    igual que Go: JSON inválido, campo desconocido o tipo equivocado son `400
+    invalid_request`; un límite incumplido (`minLength`, `maxLength`) es `422
+    validation_failed`. El gateway no impone "al menos un campo" en
+    `updateTask`: un cuerpo `{}` lo decide Go (`422`). No hay `403`, y el límite
+    de intentos `429` es de la Fase 2 y no forma parte de este contrato.
+
+    ## Cabeceras y CORS
+
+    - Toda respuesta lleva `X-Content-Type-Options: nosniff` (y las cabeceras de
+      `helmet`). Las respuestas con datos de usuario o tokens llevan
+      `Cache-Control: no-store`.
+    - CORS permite solo el **origen exacto del SPA** (variable `SPA_ORIGIN`, p. ej.
+      `http://localhost:5173` en local): `Access-Control-Allow-Origin: <SPA_ORIGIN>`
+      con `Vary: Origin`, `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE`
+      y `Access-Control-Allow-Headers: Authorization, Content-Type`. Nunca un
+      comodín ni `Access-Control-Allow-Credentials`: sin credentials, porque no
+      hay cookies.
+    - Cuerpos en `application/json; charset=utf-8`, de 16 KiB como máximo
+      (`413 payload_too_large`). Los cuerpos de entrada rechazan campos
+      desconocidos (`additionalProperties: false`): se rechaza, no se limpia.
+    - Las fechas son RFC 3339 en UTC.
+
+servers:
+  - url: http://localhost:3000
+    description: Desarrollo local (`pnpm dev` del gateway), sin TLS.
+  - url: https://{host}
+    description: Cloud Run por ambiente.
+    variables:
+      host:
+        default: gateway.qa.example.com
+        description: Host público del gateway; marcador hasta E6 (qa, y prod en Fase 2).
+
+tags:
+  - name: Auth
+    description: Login con Google (PKCE), emisión del JWT, JWKS y usuario actual.
+  - name: Tasks
+    description: Tareas personales del usuario autenticado (CRUD y completado).
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/google:
+    get:
+      operationId: startGoogleLogin
+      tags: [Auth]
+      summary: Iniciar el login con Google
+      description: |
+        Inicio del SSO (RF-01). El SPA **navega** a esta URL (no la llama con
+        `fetch`) con el `code_challenge` PKCE que derivó de su `code_verifier`.
+        El gateway responde `302` hacia Google (`scope=openid email profile`,
+        sin acceso offline) y guarda, **firmados en el `state` que envía a
+        Google**, el `code_challenge` y el `state` del SPA; no guarda estado en
+        servidor.
+
+        `prompt=none` pide un re-login silencioso: si Google no puede
+        autenticar sin interacción, el callback vuelve con
+        `error=login_required`. Tras un logout explícito el SPA no lo usa. No
+        hay `redirect_uri`: el destino de vuelta es fijo en el servidor, para
+        evitar un open redirect.
+      security: []
+      parameters:
+        - name: code_challenge
+          in: query
+          required: true
+          description: |
+            `BASE64URL(SHA-256(code_verifier))` según RFC 7636: 43 caracteres
+            base64url, sin relleno.
+          schema:
+            type: string
+            minLength: 43
+            maxLength: 43
+            pattern: '^[A-Za-z0-9_-]{43}$'
+          example: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        - name: code_challenge_method
+          in: query
+          required: true
+          description: Solo se admite `S256`; `plain` se rechaza.
+          schema:
+            type: string
+            enum: [S256]
+          example: S256
+        - name: state
+          in: query
+          required: true
+          description: |
+            Valor aleatorio del SPA, devuelto sin cambios al volver al SPA. El
+            SPA lo compara con el que generó para descartar respuestas ajenas.
+          schema:
+            type: string
+            minLength: 16
+            maxLength: 128
+            pattern: '^[A-Za-z0-9_-]+$'
+          example: x7Qe2mLw9RtP4kZs1VbNc8Ya
+        - name: prompt
+          in: query
+          required: false
+          description: |
+            `none` para el re-login silencioso; `select_account` fuerza el
+            selector de cuentas de Google. Omitido, Google decide.
+          schema:
+            type: string
+            enum: [none, select_account]
+          example: none
+      responses:
+        '302':
+          description: Redirección a Google para autenticar al usuario.
+          headers:
+            Location:
+              description: URL de autorización de Google (`accounts.google.com`).
+              schema:
+                type: string
+                maxLength: 2048
+              example: https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=1234.apps.googleusercontent.com&redirect_uri=https%3A%2F%2Fgateway.qa.example.com%2Fauth%2Fgoogle%2Fcallback&scope=openid%20email%20profile&state=signed-state
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/google/callback:
+    get:
+      operationId: googleLoginCallback
+      tags: [Auth]
+      summary: Retorno de Google y redirección al SPA con un código
+      description: |
+        Destino al que Google redirige al usuario; solo lo invoca el navegador
+        tras Google. Valida el `state` firmado (integridad y caducidad),
+        intercambia el `code` de Google y verifica el `id_token` (firma, `iss`,
+        `aud`, `exp`, `nonce` y `email_verified`).
+
+        Responde `302` al SPA (URL fija `SPA_CALLBACK_URL`, p. ej.
+        `https://<spa>/auth/callback`) con los datos en el **fragmento**, para
+        que no lleguen a logs ni a `Referer`:
+
+        - Éxito: `#code=<código>&state=<state del SPA>`. El código es **opaco
+          para el SPA**, vale **60 s como máximo**, va ligado al
+          `code_challenge` de `startGoogleLogin` y no es un JWT de acceso.
+        - Fallo con un `state` válido: `#error=<error>&state=<state del SPA>`
+          con `access_denied` (el usuario rechazó o su correo no está
+          verificado), `login_required` (Google necesita interacción: el
+          `prompt=none` falló) o `server_error` (cualquier otro fallo).
+
+        Si el `state` falta, no es válido o caducó no hay a quién redirigir de
+        forma segura y responde `400 invalid_request`. Los demás parámetros que
+        añada Google (`scope`, `authuser`, `prompt`, `hd`) se ignoran. Sin
+        estado en servidor, el código puede canjearse más de una vez durante
+        sus 60 s, pero solo con el `code_verifier` que no sale del SPA.
+      security: []
+      parameters:
+        - name: state
+          in: query
+          required: true
+          description: El `state` firmado que el gateway envió a Google; Google lo devuelve igual.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+            pattern: '^[A-Za-z0-9._-]+$'
+          example: eyJhbGciOiJIUzI1NiJ9.c2lnbmVkLXN0YXRl.1fQ2mXa7PzRtLw3KbN1c
+        - name: code
+          in: query
+          required: false
+          description: Código de autorización de Google; presente salvo que Google informe un `error`.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+          example: 4/0AfJohXn-ejemplo
+        - name: error
+          in: query
+          required: false
+          description: Código de error OAuth de Google, p. ej. `access_denied` o `login_required`.
+          schema:
+            type: string
+            maxLength: 64
+            pattern: '^[a-z_]+$'
+          example: access_denied
+      responses:
+        '302':
+          description: Redirección al SPA con el código o el error en el fragmento de la URL.
+          headers:
+            Location:
+              description: |
+                `SPA_CALLBACK_URL` más el fragmento `#code=…&state=…` (éxito) o
+                `#error=…&state=…` (fallo). Nunca incluye un JWT de acceso.
+              schema:
+                type: string
+                maxLength: 4096
+              examples:
+                exito:
+                  summary: Código listo para canjear
+                  value: https://app.qa.example.com/auth/callback#code=c1.9fQ2mXa7PzRtLw3KbN1cHq2m.Tg5sD8vQe1YtN6uOa2f&state=x7Qe2mLw9RtP4kZs1VbNc8Ya
+                silencioso:
+                  summary: Re-login silencioso sin sesión de Google
+                  value: https://app.qa.example.com/auth/callback#error=login_required&state=x7Qe2mLw9RtP4kZs1VbNc8Ya
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/token:
+    post:
+      operationId: exchangeToken
+      tags: [Auth]
+      summary: Canjear el código por el JWT de acceso
+      description: |
+        Canjea el código del callback más el `code_verifier` PKCE por el JWT de
+        acceso (RF-01). El gateway comprueba firma y caducidad del código y que
+        `BASE64URL(SHA-256(code_verifier))` coincida con el `code_challenge` al
+        que quedó ligado; entonces emite el JWT ES256 con los claims descritos
+        en la descripción del contrato. El JWT va **solo en el cuerpo** de la
+        respuesta, nunca en una URL ni en una cabecera, y la respuesta no se
+        cachea. No hay refresh token: al expirar, el SPA repite el login.
+
+        Un código inválido, caducado, manipulado o con un `code_verifier` que no
+        corresponde responde `400 invalid_grant`, sin distinguir el motivo. Se
+        usa `400` y no `401` a propósito: un `401` en este punto no es un JWT
+        expirado y no debe disparar el re-login silencioso.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+            examples:
+              canje:
+                summary: Código del callback y verifier del SPA
+                value:
+                  code: c1.9fQ2mXa7PzRtLw3KbN1cHq2m.Tg5sD8vQe1YtN6uOa2f
+                  code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+      responses:
+        '200':
+          description: JWT de acceso emitido.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              examples:
+                emitido:
+                  value:
+                    access_token: eyJhbGciOiJFUzI1NiIsImtpZCI6InFhLTIwMjYtMTIiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2dhdGV3YXkucWEuZXhhbXBsZS5jb20iLCJhdWQiOiJ0b2RvLWxpc3QtYXBpLXFhIiwic3ViIjoiMTEyMjMzNDQ1NTY2Nzc4ODk5MDAxIiwiaWF0IjoxNzk3NDQwNDAwLCJleHAiOjE3OTc0NDEzMDB9.BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw
+                    token_type: Bearer
+                    expires_in: 900
+        '400':
+          $ref: '#/components/responses/BadRequestOrGrant'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /.well-known/jwks.json:
+    get:
+      operationId: getJwks
+      tags: [Auth]
+      summary: Clave pública de firma del JWT (JWKS)
+      description: |
+        Conjunto de claves públicas (RFC 7517) con las que se verifica el JWT de
+        acceso. Lo consume el servicio Go; no requiere autenticación y nunca
+        expone la clave privada (parámetro `d`). Una sola clave ES256 (P-256)
+        en operación normal.
+
+        La respuesta es cacheable 5 minutos (`max-age=300`). En una rotación el
+        gateway publica la clave nueva antes de firmar con ella y mantiene la
+        anterior al menos 15 min más 5 min de caché; el verificador relee el
+        JWKS, como mucho una vez por minuto, cuando encuentra un `kid`
+        desconocido.
+      security: []
+      responses:
+        '200':
+          description: Claves públicas vigentes.
+          headers:
+            Cache-Control:
+              description: Caché pública de 5 minutos.
+              schema:
+                type: string
+              example: public, max-age=300
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Jwks'
+              examples:
+                unaClave:
+                  value:
+                    keys:
+                      - kty: EC
+                        crv: P-256
+                        alg: ES256
+                        use: sig
+                        kid: qa-2026-12
+                        x: f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU
+                        y: x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /me:
+    get:
+      operationId: getMe
+      tags: [Auth]
+      summary: Usuario actual
+      description: |
+        Datos del usuario autenticado para el header (RF-02): nombre, correo y
+        foto. El gateway verifica el JWT (firma, `alg`, `iss`, `aud`, `exp`) y
+        devuelve los claims `name`, `email` y `picture`; no consulta a Google ni
+        a Go. `name` nunca está vacío: si Google no lo da, se usa la parte
+        local del correo. Un JWT ausente, inválido o expirado responde `401`.
+      responses:
+        '200':
+          description: Usuario autenticado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              examples:
+                conFoto:
+                  value:
+                    name: Ada Lovelace
+                    email: ada@example.com
+                    picture: https://lh3.googleusercontent.com/a/example=s96-c
+                sinFoto:
+                  value:
+                    name: ada
+                    email: ada@example.com
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [Tasks]
+      summary: Listar las tareas del usuario
+      description: |
+        Devuelve todas las tareas del usuario autenticado (RF-03), de la más
+        reciente a la más antigua por `createdAt`. Una lista vacía responde
+        `200` con `items: []`, no `404`. No hay paginación en la Fase 1. Se
+        delega en `listTasks` de `tasks.yaml`, reenviando el `Authorization`
+        sin interpretarlo.
+      responses:
+        '200':
+          description: Tareas del usuario, posiblemente vacías.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskList'
+              examples:
+                conTareas:
+                  summary: Dos tareas, una completada
+                  value:
+                    items:
+                      - id: 7Hq2mXa9PzRtLw3KbN1c
+                        title: Comprar leche
+                        description: Entera, 2 litros
+                        completed: true
+                        completedAt: '2026-12-16T15:04:05Z'
+                        createdAt: '2026-12-16T09:00:00Z'
+                        updatedAt: '2026-12-16T15:04:05Z'
+                      - id: Zk40sD8vQe1YtN6uOa2f
+                        title: Pagar la luz
+                        completed: false
+                        createdAt: '2026-12-15T18:30:00Z'
+                        updatedAt: '2026-12-15T18:30:00Z'
+                vacia:
+                  summary: Usuario sin tareas
+                  value:
+                    items: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+        '504':
+          $ref: '#/components/responses/UpstreamTimeout'
+
+    post:
+      operationId: createTask
+      tags: [Tasks]
+      summary: Crear una tarea
+      description: |
+        Crea una tarea para el usuario autenticado (RF-04). El servicio asigna
+        `id`, `createdAt` y `updatedAt`, y la crea con `completed: false`. El
+        `title` se recorta de espacios laterales antes de validar su longitud;
+        una `description` vacía equivale a no enviarla. Un `title` vacío o de
+        más de 200 caracteres, o una `description` de más de 2000, responde
+        `422 validation_failed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+            examples:
+              minima:
+                summary: Solo título
+                value:
+                  title: Comprar leche
+              completa:
+                summary: Título y descripción
+                value:
+                  title: Comprar leche
+                  description: Entera, 2 litros
+      responses:
+        '201':
+          description: Tarea creada. Devuelve el recurso completo.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                creada:
+                  value:
+                    id: 7Hq2mXa9PzRtLw3KbN1c
+                    title: Comprar leche
+                    description: Entera, 2 litros
+                    completed: false
+                    createdAt: '2026-12-16T09:00:00Z'
+                    updatedAt: '2026-12-16T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+        '504':
+          $ref: '#/components/responses/UpstreamTimeout'
+
+  /tasks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+
+    patch:
+      operationId: updateTask
+      tags: [Tasks]
+      summary: Editar o alternar el estado de una tarea
+      description: |
+        Actualización parcial de una tarea del usuario autenticado. Cubre
+        RF-05 (editar `title` y `description`) y RF-07 (alternar `completed`
+        con un click sobre el elemento); el cuerpo lleva uno o más de esos
+        campos y los omitidos no cambian.
+
+        - `completed: true` fija `completedAt` a la hora actual del servidor si
+          aún no estaba completada; `completed: false` borra `completedAt`.
+        - `description: null` elimina la descripción.
+        - `id`, `createdAt`, `updatedAt` y `completedAt` no se pueden enviar:
+          son de solo lectura y se rechazan como campo desconocido (`400`).
+        - El gateway no exige "al menos un campo": un cuerpo `{}` lo decide el
+          servicio y responde `422 validation_failed`.
+
+        Si la tarea no existe o pertenece a otro usuario responde `404`, igual
+        en ambos casos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskRequest'
+            examples:
+              alternar:
+                summary: Marcar como completada (click sobre el elemento)
+                value:
+                  completed: true
+              editar:
+                summary: Cambiar título y quitar la descripción
+                value:
+                  title: Comprar leche y pan
+                  description: null
+      responses:
+        '200':
+          description: Tarea actualizada. Devuelve el recurso completo.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              examples:
+                completada:
+                  value:
+                    id: 7Hq2mXa9PzRtLw3KbN1c
+                    title: Comprar leche
+                    completed: true
+                    completedAt: '2026-12-16T15:04:05Z'
+                    createdAt: '2026-12-16T09:00:00Z'
+                    updatedAt: '2026-12-16T15:04:05Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+        '504':
+          $ref: '#/components/responses/UpstreamTimeout'
+
+    delete:
+      operationId: deleteTask
+      tags: [Tasks]
+      summary: Eliminar una tarea
+      description: |
+        Elimina de forma **física** e irreversible una tarea del usuario
+        autenticado (RF-06). La confirmación al usuario es responsabilidad del
+        SPA. Repetir la operación sobre una tarea ya eliminada devuelve `404`,
+        igual que para una tarea inexistente o de otro usuario.
+      responses:
+        '204':
+          description: Tarea eliminada. Sin cuerpo.
+          headers:
+            X-Content-Type-Options:
+              $ref: '#/components/headers/NoSniff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+        '504':
+          $ref: '#/components/responses/UpstreamTimeout'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT de acceso ES256 de 15 min obtenido en `POST /auth/token` y enviado en
+        `Authorization: Bearer <JWT>`. Se guarda solo en memoria; nunca en la
+        URL. Claims en el payload: `iss` (`JWT_ISSUER`), `aud` (`JWT_AUDIENCE`),
+        `sub` (userId), `exp`, `iat` y `jti`; el `kid` va en la cabecera JOSE.
+        Los valores y el resto de claims están en la descripción del contrato.
+
+        Las tareas se verifican en el servicio Go con la clave pública de
+        `GET /.well-known/jwks.json` (JWKS), y `GET /me` en el propio gateway.
+        Un token ausente, malformado, con firma inválida o expirado produce
+        `401 unauthorized` con `WWW-Authenticate: Bearer`. Sin refresh ni
+        revocación: el logout descarta el token en el cliente y el emitido vale
+        hasta expirar. Los endpoints de `Auth` salvo `GET /me` no lo requieren.
+
+  headers:
+    NoSniff:
+      description: Siempre `nosniff`, en toda respuesta.
+      schema:
+        type: string
+        enum: [nosniff]
+      example: nosniff
+    CacheControlNoStore:
+      description: Respuesta con datos de usuario o tokens; no se cachea.
+      schema:
+        type: string
+        enum: [no-store]
+      example: no-store
+    WWWAuthenticate:
+      description: Siempre `Bearer`, según RFC 6750.
+      schema:
+        type: string
+        enum: [Bearer]
+      example: Bearer
+
+  parameters:
+    TaskId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Identificador de la tarea, el `id` que devolvió `createTask`. Un valor
+        con otro formato produce `400`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: '^[A-Za-z0-9_-]+$'
+      example: 7Hq2mXa9PzRtLw3KbN1c
+
+  schemas:
+    Task:
+      type: object
+      description: Tarea personal de un usuario. Nunca incluye el `userId`.
+      additionalProperties: false
+      required: [id, title, completed, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          readOnly: true
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Identificador asignado por el servicio.
+          examples: [7Hq2mXa9PzRtLw3KbN1c]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Título de la tarea; obligatorio, 1 a 200 caracteres tras recortar espacios.
+          examples: [Comprar leche]
+        description:
+          type: string
+          maxLength: 2000
+          description: Descripción opcional, hasta 2000 caracteres. Se omite cuando no hay descripción.
+          examples: [Entera, 2 litros]
+        completed:
+          type: boolean
+          description: Si la tarea está completada.
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          readOnly: true
+          description: |
+            Momento en que se completó, en UTC. Se omite o es `null` mientras
+            `completed` es `false`; el consumidor debe tratar ambos casos igual.
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Momento de creación, en UTC.
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Momento de la última modificación, en UTC.
+
+    TaskList:
+      type: object
+      description: Respuesta de la lista de tareas.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Tareas del usuario, de la más reciente a la más antigua.
+          items:
+            $ref: '#/components/schemas/Task'
+
+    CreateTaskRequest:
+      type: object
+      description: Cuerpo de `createTask`. No admite `userId` ni campos de solo lectura.
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Título de la tarea; obligatorio, 1 a 200 caracteres tras recortar espacios.
+        description:
+          type: string
+          maxLength: 2000
+          description: Descripción opcional, hasta 2000 caracteres.
+
+    UpdateTaskRequest:
+      type: object
+      description: |
+        Cuerpo de `updateTask`: debe llevar al menos uno de los campos. Un
+        cuerpo `{}` es una regla de dominio, no de forma: lo decide el servicio
+        y responde `422 validation_failed`, por eso el esquema no declara
+        `minProperties`. No admite `userId` ni campos de solo lectura.
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Nuevo título, 1 a 200 caracteres tras recortar espacios.
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+          description: Nueva descripción, hasta 2000 caracteres; `null` la elimina.
+        completed:
+          type: boolean
+          description: Nuevo estado de completado (alternar con click).
+
+    TokenRequest:
+      type: object
+      description: Cuerpo de `exchangeToken` (PKCE, RFC 7636).
+      additionalProperties: false
+      required: [code, code_verifier]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          pattern: '^[A-Za-z0-9._-]+$'
+          description: Código opaco recibido en el fragmento del redirect del callback; vale 60 s como máximo.
+        code_verifier:
+          type: string
+          minLength: 43
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._~-]+$'
+          description: Secreto aleatorio del SPA cuyo `code_challenge` se envió a `startGoogleLogin` (RFC 7636 §4.1).
+
+    TokenResponse:
+      type: object
+      description: |
+        JWT de acceso emitido. Los nombres siguen RFC 6749 §5.1 (snake_case),
+        a diferencia del resto de la API, que usa camelCase.
+      additionalProperties: false
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+          description: 'JWT ES256. El SPA lo guarda solo en memoria y lo envía como `Authorization: Bearer`.'
+        token_type:
+          type: string
+          enum: [Bearer]
+          description: Siempre `Bearer`.
+        expires_in:
+          type: integer
+          minimum: 1
+          maximum: 900
+          description: Segundos de vida del JWT (900 = 15 min). No hay refresh, al expirar se repite el login.
+
+    Jwks:
+      type: object
+      description: Conjunto de claves públicas (RFC 7517).
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          minItems: 1
+          maxItems: 4
+          description: Claves públicas vigentes; más de una solo durante una rotación.
+          items:
+            $ref: '#/components/schemas/JsonWebKey'
+
+    JsonWebKey:
+      type: object
+      description: Clave pública EC P-256 para verificar ES256. Nunca contiene el parámetro privado `d`.
+      additionalProperties: false
+      required: [kty, crv, alg, use, kid, x, y]
+      properties:
+        kty:
+          type: string
+          enum: [EC]
+          description: Tipo de clave.
+        crv:
+          type: string
+          enum: [P-256]
+          description: Curva.
+        alg:
+          type: string
+          enum: [ES256]
+          description: Algoritmo; el único admitido.
+        use:
+          type: string
+          enum: [sig]
+          description: Uso de la clave.
+        kid:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Identificador de la clave; coincide con el `kid` de la cabecera del JWT.
+        x:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Coordenada X, base64url.
+        y:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Coordenada Y, base64url.
+
+    Me:
+      type: object
+      description: Perfil del usuario autenticado, tomado de los claims del JWT.
+      additionalProperties: false
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Nombre para mostrar en el header. Se renderiza siempre como texto.
+        email:
+          type: string
+          format: email
+          maxLength: 320
+          description: Correo verificado de la cuenta de Google.
+        picture:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: URL de la foto de perfil; se omite si Google no la da.
+
+    Error:
+      type: object
+      description: Formato común de todas las respuestas de error.
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            Código estable y legible por máquina; nuevos códigos solo se añaden
+            con un handoff `notice` a `ui`.
+
+            - `invalid_request`: petición malformada (JSON inválido, campo
+              desconocido, tipo equivocado, `id` o parámetro con formato
+              incorrecto, `state` inválido).
+            - `invalid_grant`: el código del callback o el `code_verifier` no
+              son válidos o caducaron.
+            - `unauthorized`: JWT ausente o inválido.
+            - `task_not_found`: la tarea no existe o es de otro usuario.
+            - `validation_failed`: el cuerpo tiene la forma correcta pero
+              incumple una regla (título vacío o demasiado largo, cuerpo de
+              actualización sin campos).
+            - `payload_too_large`: el cuerpo supera 16 KiB.
+            - `upstream_unavailable`: el servicio de tareas no está disponible.
+            - `upstream_timeout`: el servicio de tareas no respondió a tiempo.
+            - `internal_error`: fallo interno.
+          enum:
+            - invalid_request
+            - invalid_grant
+            - unauthorized
+            - task_not_found
+            - validation_failed
+            - payload_too_large
+            - upstream_unavailable
+            - upstream_timeout
+            - internal_error
+        message:
+          type: string
+          description: |
+            Descripción breve para logs y depuración. No es estable ni debe
+            mostrarse al usuario final; nunca revela datos de otro usuario ni
+            detalles internos.
+        details:
+          type: array
+          description: Errores por campo; solo presente con `validation_failed`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                description: Campo del cuerpo que incumple la regla.
+              message:
+                type: string
+                description: Regla incumplida, en texto breve.
+
+  responses:
+    BadRequest:
+      description: |
+        Petición malformada (`invalid_request`): JSON inválido, `id` o
+        parámetro con formato incorrecto, campo desconocido o de tipo
+        equivocado, o `state` inválido en el callback.
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            campoDesconocido:
+              value:
+                code: invalid_request
+                message: 'campo desconocido: userId'
+    BadRequestOrGrant:
+      description: |
+        Petición malformada (`invalid_request`) o código / `code_verifier`
+        inválidos o caducados (`invalid_grant`). Este último no distingue el
+        motivo.
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            codigoInvalido:
+              value:
+                code: invalid_grant
+                message: código inválido o caducado
+            cuerpoMalformado:
+              value:
+                code: invalid_request
+                message: falta code_verifier
+    Unauthorized:
+      description: |
+        JWT ausente, malformado, con firma o algoritmo inválidos, de otro
+        emisor o audiencia, o expirado (`unauthorized`). El SPA descarta el
+        token y reintenta el login silencioso una vez, salvo tras un logout
+        explícito.
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/WWWAuthenticate'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            expirado:
+              value:
+                code: unauthorized
+                message: token expirado
+    NotFound:
+      description: |
+        La tarea no existe o pertenece a otro usuario (`task_not_found`). Ambos
+        casos son indistinguibles a propósito, en código, mensaje y cabeceras,
+        para no revelar la existencia de tareas de otro usuario.
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            noEncontrada:
+              value:
+                code: task_not_found
+                message: tarea no encontrada
+    PayloadTooLarge:
+      description: El cuerpo supera el límite de 16 KiB (`payload_too_large`).
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            demasiadoGrande:
+              value:
+                code: payload_too_large
+                message: el cuerpo supera 16 KiB
+    ValidationFailed:
+      description: |
+        El cuerpo incumple una regla (`validation_failed`): título vacío o de
+        más de 200 caracteres, descripción de más de 2000, o cuerpo de
+        actualización sin campos. `details` indica el campo.
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            tituloVacio:
+              value:
+                code: validation_failed
+                message: datos inválidos
+                details:
+                  - field: title
+                    message: es obligatorio
+    UpstreamUnavailable:
+      description: |
+        El servicio de tareas no está disponible o respondió algo que incumple
+        su contrato (`upstream_unavailable`). Las lecturas pueden reintentarse.
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            caido:
+              value:
+                code: upstream_unavailable
+                message: servicio no disponible
+    UpstreamTimeout:
+      description: |
+        El servicio de tareas no respondió a tiempo (`upstream_timeout`). Una
+        escritura puede haberse aplicado: no se reintenta a ciegas.
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            lento:
+              value:
+                code: upstream_timeout
+                message: el servicio no respondió a tiempo
+    InternalError:
+      description: |
+        Fallo interno (`internal_error`). El mensaje es genérico; el detalle
+        solo se registra en los logs.
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            interno:
+              value:
+                code: internal_error
+                message: error interno
