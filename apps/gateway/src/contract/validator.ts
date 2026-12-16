@@ -1,6 +1,9 @@
 import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.js'
-import addFormats from 'ajv-formats'
+import addFormatsModule from 'ajv-formats'
 import type { JsonObject, OpenApiDocument } from './spec.js'
+
+// ajv-formats es CommonJS: con NodeNext el import por defecto es el módulo entero.
+const addFormats = addFormatsModule as unknown as typeof addFormatsModule.default
 
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'patch'] as const
 const LENGTH_KEYWORDS = new Set(['minLength', 'maxLength'])
