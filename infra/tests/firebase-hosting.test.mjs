@@ -56,6 +56,20 @@ describe('firebase.json versionado', () => {
   })
 })
 
+describe('Permissions-Policy solo usa funciones que los navegadores reconocen', () => {
+  it('no declara interest-cohort (FLoC se retiró de Chrome y la consola avisa de una función desconocida)', () => {
+    const value = findHeader(globalHeaders(committed()), 'Permissions-Policy').value
+    assert.doesNotMatch(value, /interest-cohort/i)
+  })
+
+  it('sigue denegando cámara, micrófono, geolocalización y pagos', () => {
+    const value = findHeader(globalHeaders(committed()), 'Permissions-Policy').value
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment']) {
+      assert.match(value, new RegExp(feature + '=\\(\\)'))
+    }
+  })
+})
+
 describe('checkHostingConfig rechaza configuraciones inseguras', () => {
   const required = [
     'Content-Security-Policy-Report-Only',
