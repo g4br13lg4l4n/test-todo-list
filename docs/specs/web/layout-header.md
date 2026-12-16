@@ -1,6 +1,6 @@
 ---
 feature: layout-header
-status: draft              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: approved           # draft | approved | implemented. Aprobada por el usuario el 2026-12-16 (la aprobación es suya, no del agente).
 requirements: [RF-02, RF-08, RNF-05, RNF-03]
 api: [getMe]
 ---
