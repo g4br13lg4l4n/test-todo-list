@@ -1,6 +1,6 @@
 ---
 feature: layout-header
-status: approved           # draft | approved | implemented. Aprobada por el usuario el 2026-12-16 (la aprobación es suya, no del agente).
+status: implemented        # draft | approved | implemented. Aprobada por el usuario el 2026-12-16; implementada en E4 con todos los AC en verde.
 requirements: [RF-02, RF-08, RNF-05, RNF-03]
 api: [getMe]
 ---
@@ -96,27 +96,27 @@ Sally (`bmad-agent-ux-designer`) no estuvo disponible. El usuario aceptó el 202
 Ninguna: las cuatro preguntas abiertas anteriores (correo en el header, confirmación de logout, datos tras logout y "Atrás", pestañas) están cerradas por el usuario (decisiones 1 a 4). A la espera de que el usuario pase la spec a `approved`.
 
 ## Trazabilidad
-Las pruebas se escribirán tras la aprobación; las rutas son la propuesta de organización. Usan MSW derivado de `gateway.yaml`.
+Cada AC tiene prueba en verde (E4). Usan MSW derivado de `gateway.yaml`.
 
-| AC | Requisito | operationId | Prueba (por escribir) |
+| AC | Requisito | operationId | Prueba |
 |---|---|---|---|
-| AC-01 | RF-02 | — | `src/features/layout/AppLayout.test.tsx` › header y contenido |
-| AC-02 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › llama una vez a /me con Bearer |
-| AC-03 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › estado de carga |
-| AC-04 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › "Nombre \| correo" en una línea |
-| AC-05 | RNF-05 | getMe | `src/features/layout/UserMenu.test.tsx` › payload XSS como texto |
-| AC-06 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › sin imagen ni avatar |
-| AC-07 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › error con reintento |
-| AC-08 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › reintentar |
-| AC-09 | RF-08 | getMe | `src/features/layout/UserMenu.test.tsx` › 401 delega en la política |
-| AC-10 | RF-08 | — | `src/features/layout/logout.test.tsx` › pulsar abre el modal sin cambiar la sesión |
-| AC-11 | RF-08 | — | `src/features/layout/logout.test.tsx` › confirmar no emite peticiones |
-| AC-12 | RF-08, RNF-05 | — | `src/features/layout/logout.test.tsx` › confirmar vacía la caché |
-| AC-13 | RF-08 | — | `src/features/layout/logout.test.tsx` › confirmar reemplaza el historial |
-| AC-14 | RF-08 | startGoogleLogin | `src/features/layout/logout.test.tsx` › recarga sin re-login silencioso |
-| AC-15 | RF-02 | — | `src/features/layout/AppLayout.test.tsx` › botón accesible por teclado |
-| AC-16 | RF-08 | — | `src/libs/Modal/Modal.test.tsx` › roles y nombres accesibles; `src/features/layout/logout.test.tsx` › textos del modal |
-| AC-17 | RF-08 | — | `src/libs/Modal/Modal.test.tsx` › foco inicial, trampa de foco y fondo inerte |
-| AC-18 | RF-08 | — | `src/libs/Modal/Modal.test.tsx` › Escape, fondo y devolución del foco; `src/features/layout/logout.test.tsx` › cancelar no cambia nada |
-| AC-19 | RF-08 | — | `src/features/layout/logout.test.tsx` › confirmar descarta JWT y marca logout |
-| AC-20 | RNF-03 | — | `src/features/layout/logout.test.tsx` › usa `Modal` de `@libs`; `src/libs/Modal/Modal.test.tsx` › sin lógica de sesión |
+| AC-01 | RF-02 | — | `src/features/layout/AppLayout.test.tsx` › AC-01 |
+| AC-02 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-02 (una llamada con Bearer, también en StrictMode) |
+| AC-03 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-03 |
+| AC-04 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-04 |
+| AC-05 | RNF-05 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-05 (payload XSS como texto) |
+| AC-06 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-06 |
+| AC-07 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-07 (5xx, red y respuesta incompleta) |
+| AC-08 | RF-02 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-08 |
+| AC-09 | RF-08 | getMe | `src/features/layout/UserMenu.test.tsx` › AC-09; `src/features/auth/unauthorized-policy.test.tsx` |
+| AC-10 | RF-08 | — | `src/features/layout/logout.test.tsx` › AC-10 |
+| AC-11 | RF-08 | — | `src/features/layout/logout.test.tsx` › AC-11 |
+| AC-12 | RF-08, RNF-05 | — | `src/features/layout/logout.test.tsx` › AC-12 |
+| AC-13 | RF-08 | — | `src/features/layout/logout.test.tsx` › AC-13 |
+| AC-14 | RF-08 | startGoogleLogin | `src/features/layout/logout.test.tsx` › AC-14 |
+| AC-15 | RF-02 | — | `src/features/layout/AppLayout.test.tsx` › AC-15 |
+| AC-16 | RF-08 | — | `src/libs/Modal/Modal.test.tsx` › AC-16; `src/features/layout/logout.test.tsx` › AC-16 |
+| AC-17 | RF-08 | — | `src/libs/Modal/Modal.test.tsx` › AC-17; `src/features/layout/logout.test.tsx` › AC-17 |
+| AC-18 | RF-08 | — | `src/libs/Modal/Modal.test.tsx` › AC-18; `src/features/layout/logout.test.tsx` › AC-18 (Cancelar, Escape y click fuera) |
+| AC-19 | RF-08 | — | `src/features/layout/logout.test.tsx` › AC-19 |
+| AC-20 | RNF-03 | — | `src/features/layout/logout.test.tsx` › AC-20; `src/libs/Modal/Modal.test.tsx` › AC-20 |
