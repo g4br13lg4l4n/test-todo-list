@@ -97,6 +97,11 @@ export function markRedirecting(): void {
   publish()
 }
 
+export function clearRedirecting(): void {
+  redirecting = false
+  publish()
+}
+
 export function isRedirecting(): boolean {
   return redirecting
 }

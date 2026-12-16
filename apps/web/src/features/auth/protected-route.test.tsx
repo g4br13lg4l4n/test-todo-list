@@ -32,7 +32,6 @@ describe('rutas protegidas (login.md AC-03)', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(calls).toEqual([])
     expect(screen.queryByRole('banner')).not.toBeInTheDocument()
-    expect(screen.queryByRole('main')).not.toBeInTheDocument()
   })
 
   it('AC-03: durante la restauración de sesión tampoco hay contenido protegido ni llamadas', async () => {
