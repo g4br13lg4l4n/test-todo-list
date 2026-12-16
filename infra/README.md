@@ -156,7 +156,7 @@ literales. Nunca `FIRESTORE_EMULATOR_HOST` en QA.
 
 ## Qué crea el usuario en GCP
 
-Nada de lo siguiente existe todavía. Cada paso requiere permisos del propietario del proyecto.
+Cada paso requiere permisos del propietario del proyecto. El estado real del proyecto de QA está en la sección siguiente («QA: lo que ya está configurado»); esta lista es la receta general.
 
 1. Proyecto de GCP de QA, con facturación, y Firebase añadido a ese proyecto.
 2. APIs habilitadas: Cloud Run, Artifact Registry, Secret Manager, Firestore, Firebase Hosting, IAM, IAM
@@ -219,6 +219,52 @@ gcloud iam service-accounts add-iam-policy-binding gha-deployer@PROJECT_ID.iam.g
 Notas: `roles/run.admin` y `firebasehosting.admin` son amplios; afinarlos cuando el despliegue funcione.
 Firebase Hosting con ADC de WIF puede exigir roles adicionales del sitio; se ajustará en el primer despliegue.
 La invocación del Cloud Run de tasks (quién puede llamarlo) **no** está en esta lista: ver la sección siguiente.
+
+## QA: lo que ya está configurado
+
+Proyecto de GCP de QA: `test-todo-list-517917` (número `703455240307`), región `us-central1` (Firestore está en `nam5`).
+Estado verificado el 2026-12-16 con `gcloud` (solo lectura, salvo lo marcado como «aplicado»).
+
+| Recurso | Nombre | Notas |
+|---|---|---|
+| Firestore | `(default)`, modo nativo, `nam5` | solo lo usa Go |
+| Artifact Registry | `todo-list` (Docker, `us-central1`) | `deploy-qa` con `artifactregistry.writer` en el repositorio (aplicado) |
+| Cuenta de despliegue | `deploy-qa@` | `run.admin`, `firebasehosting.admin`, `cloudbuild.builds.editor`, `serviceusage.serviceUsageConsumer`; `iam.serviceAccountUser` sobre las dos cuentas de ejecución |
+| Cuenta de ejecución del gateway | `gateway-qa@` | lee `JWT_SIGNING_KEY` y `GOOGLE_CLIENT_SECRET` (Secret Manager) |
+| Cuenta de ejecución de tasks | `tasks-qa@` | `datastore.user` |
+| Secretos | `JWT_SIGNING_KEY`, `GOOGLE_CLIENT_SECRET` | una versión cada uno; los valores no están en el repositorio |
+| Workload Identity Federation | pool `github`, proveedor `github-actions` | condición: repositorio `g4br13lg4l4n/test-todo-list` y rama `refs/heads/QA`; `deploy-qa@` con `workloadIdentityUser` para ese repositorio |
+| Firebase Hosting | sitio por defecto `test-todo-list-517917` | `https://test-todo-list-517917.web.app` |
+| Cloud Run | `todo-list-tasks-qa`, `todo-list-gateway-qa` | los crea el primer despliegue |
+
+Variables del repositorio de GitHub (aplicadas el 2026-12-16; ninguna es secreta):
+
+| Variable | Valor |
+|---|---|
+| `GCP_PROJECT_ID`, `FIREBASE_PROJECT_ID` | `test-todo-list-517917` |
+| `GCP_REGION` | `us-central1` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/703455240307/locations/global/workloadIdentityPools/github/providers/github-actions` |
+| `GCP_SERVICE_ACCOUNT` | `deploy-qa@test-todo-list-517917.iam.gserviceaccount.com` |
+| `GATEWAY_RUNTIME_SERVICE_ACCOUNT` | `gateway-qa@test-todo-list-517917.iam.gserviceaccount.com` |
+| `TASKS_RUNTIME_SERVICE_ACCOUNT` | `tasks-qa@test-todo-list-517917.iam.gserviceaccount.com` |
+| `ARTIFACT_REGISTRY_REPO` | `todo-list` |
+| `GATEWAY_PUBLIC_URL` | `https://todo-list-gateway-qa-703455240307.us-central1.run.app` |
+| `TASKS_SERVICE_URL` | `https://todo-list-tasks-qa-703455240307.us-central1.run.app` |
+| `SPA_PUBLIC_URL` | `https://test-todo-list-517917.web.app` |
+| `GOOGLE_CLIENT_ID` | **pendiente** (ver abajo) |
+
+Las URLs de Cloud Run se calcularon con el formato determinista `https://<servicio>-<número de proyecto>.<región>.run.app`.
+Tras el primer despliegue hay que comprobar que coinciden con las que muestra `gcloud run services describe`; si difieren,
+corregir `GATEWAY_PUBLIC_URL` y `TASKS_SERVICE_URL` (el `iss` del JWT y el `connect-src` dependen de la primera).
+
+### Pendiente antes del primer despliegue
+
+1. **Cliente OAuth de Google** (consola, sin comando `gcloud`): el secreto ya está en Secret Manager, falta publicar el ID como
+   variable `GOOGLE_CLIENT_ID`. El cliente debe tener el redirect autorizado
+   `https://todo-list-gateway-qa-703455240307.us-central1.run.app/auth/google/callback`.
+   Con esa variable puesta, el workflow deja de omitirse: el siguiente push a `QA` (o `workflow_dispatch`) despliega.
+2. Verificar que el valor de `JWT_SIGNING_KEY` es una clave privada EC P-256 en PEM (el gateway no arranca si no).
+3. Las cuatro comprobaciones del ADR 0002 con el primer despliegue (cabecera `X-Serverless-Authorization`).
 
 ## IAM servicio a servicio (ADR 0002, opción A)
 
