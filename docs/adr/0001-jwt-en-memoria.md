@@ -36,6 +36,15 @@ Negativas, aceptadas:
 - Rotación de claves de firma (`kid`) y tiempo de caché del JWKS en Go.
 - Rate limit de login por IP (F2): sin cambios, pero necesita `trust proxy`.
 
+## Decisiones de E1 (2026-12-16, aprobadas por el usuario)
+
+- **Claims y `iss`/`aud`:** `iss` es la URL pública del gateway del ambiente, sin barra final (`JWT_ISSUER`; `http://localhost:3000` en local). `aud` es una cadena por ambiente (`JWT_AUDIENCE`): `todo-list-api-local`, `todo-list-api-qa`, `todo-list-api-prod`. `sub` es el `sub` de Google y es el `userId` de `users/{sub}`.
+- **Perfil en el JWT:** además de los claims estándar, solo `name` y `email`. `/me` los devuelve del token; no hay foto ni perfil en Firestore.
+- **`state` y `code_verifier` del login:** el redirect a Google recarga la página, así que se guardan en `sessionStorage` antes de redirigir, se leen y se borran en el callback (éxito o error). Es la única excepción, junto con el booleano de logout, a "nada persistido en el navegador". Nunca se guarda el JWT ni el código firmado.
+- **Código de canje:** firmado, vale ≤60 s y puede canjearse más de una vez dentro de ese plazo, siempre con su `code_verifier`. Es el costo de no guardar estado en el servidor.
+- **Entrega:** el código viaja en el fragmento de la URL del callback del SPA, nunca en la query, y el JWT nunca va en una URL.
+- **Pendiente:** autenticación servicio a servicio hacia Go (IAM de Cloud Run con `X-Serverless-Authorization`, para no chocar con el `Authorization` del usuario). Decidir con Winston antes de E6.
+
 ## Alternativas descartadas
 
 - **B — refresh token opaco en `localStorage`** con rotación y detección de reuso: sesión persistente, pero un XSS lo roba durante días y obliga a persistir sesiones en Firestore.
