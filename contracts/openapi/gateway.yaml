@@ -47,11 +47,16 @@ info:
     | `sub` | `userId`: el `sub` de Google tal cual (cadena opaca). Go lo usa como `users/{sub}`. |
     | `exp` / `iat` | Segundos Unix; `exp` = `iat` + 900. |
     | `jti` | UUID v4 único por token. |
-    | `name`, `email`, `picture` | Datos del perfil de Google que sirven a `GET /me` (`picture` es opcional). Go los ignora. |
+    | `name`, `email` | Datos del perfil de Google que sirven a `GET /me`. Solo estos dos datos de perfil. Go los ignora. |
 
     El gateway no mantiene estado: la identidad de `GET /me` sale de estos claims,
     sin llamar a Google ni a Firestore. Go verifica `alg`, `iss`, `aud`, `exp` y
-    firma con el JWKS, con los mismos `JWT_ISSUER` y `JWT_AUDIENCE`.
+    firma con el JWKS, con los mismos `JWT_ISSUER` y `JWT_AUDIENCE`. Los valores
+    de `iss` y `aud` son una decisión cerrada del usuario.
+
+    El código de canje es reutilizable: sin estado en servidor, puede canjearse
+    más de una vez dentro de sus 60 s, pero solo con el `code_verifier` que no
+    sale del SPA (decisión cerrada del usuario).
 
     ## Errores
 
@@ -387,10 +392,9 @@ paths:
       tags: [Auth]
       summary: Usuario actual
       description: |
-        Datos del usuario autenticado para el header (RF-02): nombre, correo y
-        foto. El gateway verifica el JWT (firma, `alg`, `iss`, `aud`, `exp`) y
-        devuelve los claims `name`, `email` y `picture`; no consulta a Google ni
-        a Go. `name` nunca está vacío: si Google no lo da, se usa la parte
+        Datos del usuario autenticado para el header (RF-02): nombre y correo.
+        El gateway verifica el JWT (firma, `alg`, `iss`, `aud`, `exp`) y
+        devuelve los claims `name` y `email`; no consulta a Google ni a Go. `name` nunca está vacío: si Google no lo da, se usa la parte
         local del correo. Un JWT ausente, inválido o expirado responde `401`.
       responses:
         '200':
@@ -405,12 +409,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Me'
               examples:
-                conFoto:
+                usuario:
                   value:
                     name: Ada Lovelace
                     email: ada@example.com
-                    picture: https://lh3.googleusercontent.com/a/example=s96-c
-                sinFoto:
+                sinNombreEnGoogle:
+                  summary: Google no dio nombre; se usa la parte local del correo
                   value:
                     name: ada
                     email: ada@example.com
@@ -906,11 +910,6 @@ components:
           format: email
           maxLength: 320
           description: Correo verificado de la cuenta de Google.
-        picture:
-          type: string
-          format: uri
-          maxLength: 2048
-          description: URL de la foto de perfil; se omite si Google no la da.
 
     Error:
       type: object
