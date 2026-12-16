@@ -1,0 +1,278 @@
+name: Deploy QA
+
+# ESQUELETO del despliegue automático a QA (supuesto 8: al hacer merge a QA).
+# No despliega ni falla mientras no existan las variables del repositorio (Settings > Secrets and
+# variables > Actions > Variables) que lista el job `config`: sin ellas todos los jobs se omiten.
+# Autenticación con Workload Identity Federation: no hay claves JSON ni secretos de GCP en el repo.
+# Runbook, variables y comandos de referencia: infra/README.md.
+#
+# Acciones externas fijadas por versión mayor (v4/v2/v0), igual que ci.yml; pasar a SHA completo es una
+# mejora de endurecimiento posible cuando el equipo adopte Dependabot para Actions.
+
+on:
+  push:
+    branches: [QA]
+  workflow_dispatch:
+
+# Un despliegue a la vez por ambiente, sin cancelar el que está en curso (cancelarlo a mitad dejaría
+# servicios en versiones mezcladas).
+concurrency:
+  group: deploy-qa
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Decide si hay con qué desplegar. Siempre termina en verde: informa qué variables faltan.
+  config:
+    name: Configuración del despliegue
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          ARTIFACT_REGISTRY_REPO: ${{ vars.ARTIFACT_REGISTRY_REPO }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          GATEWAY_PUBLIC_URL: ${{ vars.GATEWAY_PUBLIC_URL }}
+          TASKS_SERVICE_URL: ${{ vars.TASKS_SERVICE_URL }}
+          SPA_PUBLIC_URL: ${{ vars.SPA_PUBLIC_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GATEWAY_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GATEWAY_RUNTIME_SERVICE_ACCOUNT }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          missing=""
+          for name in GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT \
+                      ARTIFACT_REGISTRY_REPO FIREBASE_PROJECT_ID GATEWAY_PUBLIC_URL TASKS_SERVICE_URL \
+                      SPA_PUBLIC_URL GOOGLE_CLIENT_ID GATEWAY_RUNTIME_SERVICE_ACCOUNT; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ "$REF_NAME" != "QA" ]; then
+            echo "::notice title=Despliegue omitido::Solo se despliega desde la rama QA (ref: $REF_NAME)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$missing" ]; then
+            echo "::notice title=Despliegue omitido::Faltan variables del repositorio:$missing. Ver infra/README.md."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # El despliegue va DESPUÉS de CI: este workflow arranca en paralelo con ci.yml (mismo push), así que
+  # espera a que sus checks requeridos terminen en verde para el mismo commit.
+  wait-ci:
+    name: Esperar CI verde
+    needs: [config]
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Esperar los checks de CI del commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          checks=("Node (lint, test, build)" "Go (vet, test, build)")
+          deadline=$((SECONDS + 1500))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" --jq '.check_runs')
+            pending=0
+            for check in "${checks[@]}"; do
+              conclusion=$(jq -r --arg n "$check" '[.[] | select(.name == $n)] | first | .conclusion // "pending"' <<<"$runs")
+              case "$conclusion" in
+                success) ;;
+                pending|null|"") pending=1 ;;
+                *) echo "::error title=CI no está verde::\"$check\" terminó en $conclusion; no se despliega."; exit 1 ;;
+              esac
+            done
+            if [ "$pending" -eq 0 ]; then echo "CI verde para $SHA"; exit 0; fi
+            sleep 20
+          done
+          echo "::error title=Tiempo agotado::CI no terminó en 25 minutos."
+          exit 1
+
+  images:
+    name: Construir y subir imágenes
+    needs: [config, wait-ci]
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation (token OIDC de GitHub)
+    outputs:
+      tasks_image: ${{ steps.names.outputs.tasks_image }}
+      gateway_image: ${{ steps.names.outputs.gateway_image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - id: names
+        env:
+          REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.ARTIFACT_REGISTRY_REPO }}
+          SHA: ${{ github.sha }}
+        run: |
+          echo "tasks_image=$REGISTRY/tasks:$SHA" >> "$GITHUB_OUTPUT"
+          echo "gateway_image=$REGISTRY/gateway:$SHA" >> "$GITHUB_OUTPUT"
+      - name: Configurar Docker para Artifact Registry
+        env:
+          REGION: ${{ vars.GCP_REGION }}
+        run: gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+      - name: Construir y subir tasks
+        env:
+          IMAGE: ${{ steps.names.outputs.tasks_image }}
+        run: |
+          docker build -f infra/docker/tasks.Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+      - name: Construir y subir gateway
+        env:
+          IMAGE: ${{ steps.names.outputs.gateway_image }}
+        run: |
+          docker build -f infra/docker/gateway.Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+
+  # Go primero: el gateway necesita su URL (TASKS_SERVICE_URL, variable del repositorio).
+  # IAM servicio a servicio (ADR 0002, opción A): tasks es privado y solo la cuenta de servicio del
+  # gateway tiene roles/run.invoker. El ID token lo envía el gateway en una cabecera aparte, ver ADR 0002;
+  # aquí solo se configura la plataforma.
+  deploy-tasks:
+    name: Desplegar tasks (Cloud Run)
+    needs: [config, images]
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Desplegar
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          IMAGE: ${{ needs.images.outputs.tasks_image }}
+          RUNTIME_SA: ${{ vars.TASKS_RUNTIME_SERVICE_ACCOUNT }}
+          GATEWAY_SA: ${{ vars.GATEWAY_RUNTIME_SERVICE_ACCOUNT }}
+          ISSUER: ${{ vars.GATEWAY_PUBLIC_URL }}
+        run: |
+          gcloud run deploy todo-list-tasks-qa \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --no-allow-unauthenticated \
+            --set-env-vars "^@^JWT_ISSUER=$ISSUER@JWT_AUDIENCE=todo-list-api-qa@FIRESTORE_PROJECT_ID=$PROJECT" \
+            ${RUNTIME_SA:+--service-account "$RUNTIME_SA"} \
+            --quiet
+          # Único invocador de tasks: la cuenta de servicio del gateway.
+          gcloud run services add-iam-policy-binding todo-list-tasks-qa \
+            --project "$PROJECT" --region "$REGION" \
+            --member "serviceAccount:$GATEWAY_SA" --role roles/run.invoker --quiet
+
+  deploy-gateway:
+    name: Desplegar gateway (Cloud Run)
+    needs: [config, images, deploy-tasks]
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Desplegar
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          IMAGE: ${{ needs.images.outputs.gateway_image }}
+          RUNTIME_SA: ${{ vars.GATEWAY_RUNTIME_SERVICE_ACCOUNT }}
+          ISSUER: ${{ vars.GATEWAY_PUBLIC_URL }}
+          SPA_ORIGIN: ${{ vars.SPA_PUBLIC_URL }}
+          TASKS_URL: ${{ vars.TASKS_SERVICE_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+        run: |
+          # El gateway es público a propósito (lo llama el SPA); la protección de tasks es la IAM del ADR 0002.
+          # PORT lo fija Cloud Run. Los secretos salen de Secret Manager (nunca del repo ni de variables).
+          gcloud run deploy todo-list-gateway-qa \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --allow-unauthenticated \
+            --set-env-vars "^@^APP_ENV=qa@JWT_ISSUER=$ISSUER@JWT_AUDIENCE=todo-list-api-qa@SPA_ORIGIN=$SPA_ORIGIN@SPA_CALLBACK_URL=$SPA_ORIGIN/auth/callback@GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID@TASKS_SERVICE_URL=$TASKS_URL@GO_SERVICE_AUTH=cloudrun-iam@TRUST_PROXY=1" \
+            --set-secrets "JWT_SIGNING_KEY=JWT_SIGNING_KEY:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest" \
+            ${RUNTIME_SA:+--service-account "$RUNTIME_SA"} \
+            --quiet
+
+  deploy-spa:
+    name: Publicar SPA (Firebase Hosting)
+    needs: [config, deploy-gateway]
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # VITE_GATEWAY_URL se incrusta en el bundle al compilar (único origen permitido por connect-src).
+      VITE_GATEWAY_URL: ${{ vars.GATEWAY_PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @todo/web build
+      - name: Renderizar la config de hosting (CSP con el origen del gateway)
+        env:
+          GATEWAY_URL: ${{ vars.GATEWAY_PUBLIC_URL }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          # CSP_ENFORCE=true (variable del repositorio) pasa de Report-Only a Content-Security-Policy.
+          CSP_ENFORCE: ${{ vars.CSP_ENFORCE }}
+        run: |
+          flags=()
+          if [ "$CSP_ENFORCE" = "true" ]; then flags+=(--enforce); fi
+          node infra/scripts/render-firebase-config.mjs \
+            --gateway-url "$GATEWAY_URL" --project "$FIREBASE_PROJECT_ID" --out .deploy/hosting "${flags[@]}"
+          cp -r apps/web/dist .deploy/hosting/dist
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Desplegar en Firebase Hosting (credenciales por ADC de WIF)
+        working-directory: .deploy/hosting
+        env:
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          FIREBASE_TOOLS_VERSION: ${{ vars.FIREBASE_TOOLS_VERSION || '14' }}
+        run: npx --yes "firebase-tools@$FIREBASE_TOOLS_VERSION" deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive
+
+  verify-security:
+    name: Verificar seguridad del ambiente (RNF-05)
+    needs: [config, deploy-spa]
+    if: needs.config.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: verify-qa-security
+        env:
+          GATEWAY_URL: ${{ vars.GATEWAY_PUBLIC_URL }}
+          SPA_URL: ${{ vars.SPA_PUBLIC_URL }}
+        run: node infra/scripts/verify-qa-security.mjs

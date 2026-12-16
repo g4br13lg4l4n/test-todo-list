@@ -1,0 +1,5 @@
+{
+  "projects": {
+    "qa": "REPLACE_WITH_QA_FIREBASE_PROJECT_ID"
+  }
+}

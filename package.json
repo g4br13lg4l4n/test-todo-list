@@ -10,8 +10,9 @@
   "scripts": {
     "lint": "pnpm -r --if-present run lint && pnpm lint:contracts",
     "lint:contracts": "redocly lint",
-    "test": "pnpm -r --if-present run test && pnpm test:contracts",
+    "test": "pnpm -r --if-present run test && pnpm test:contracts && pnpm test:infra",
     "test:contracts": "node --test \"scripts/contracts/*.test.mjs\"",
+    "test:infra": "node --test \"infra/tests/*.test.mjs\"",
     "build": "pnpm -r --if-present run build"
   },
   "devDependencies": {

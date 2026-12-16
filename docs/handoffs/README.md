@@ -15,7 +15,7 @@ Cadena de dependencia: `ui` → `gateway` → `go` (cada flecha: el de la izquie
 
 ## Archivo
 
-`docs/handoffs/AAAAMMDD-<de>-a-<para>-<slug>.md`, con `de` y `para` ∈ `ui | gateway | go`. La fecha evita colisiones entre ramas paralelas.
+`docs/handoffs/AAAAMMDD-<de>-a-<para>-<slug>.md`, con `para` ∈ `ui | gateway | go` y `de` ∈ `ui | gateway | go | infra` (`infra` es el trabajo sin carril de E6: solo emite avisos, nunca recibe). La fecha evita colisiones entre ramas paralelas.
 
 ```markdown
 ---
