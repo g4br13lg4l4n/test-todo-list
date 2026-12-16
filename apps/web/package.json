@@ -1,0 +1,6 @@
+{
+  "name": "@todo/web",
+  "private": true,
+  "version": "0.0.0",
+  "description": "SPA React + Vite 8 (se implementa en la épica E4)"
+}

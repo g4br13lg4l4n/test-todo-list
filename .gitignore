@@ -1,2 +1,37 @@
 # Claude Code
 .claude/
+
+# Node / pnpm
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+.turbo/
+
+# Go
+/bin/
+*.exe
+*.test
+*.out
+go.work.sum
+
+# Entorno y secretos (nunca versionar)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+
+# Firestore emulator
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
