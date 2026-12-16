@@ -130,17 +130,17 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 
 | # | Tema | Supuesto por defecto | Impacto si cambia |
 |---|---|---|---|
-| 1 | Campos de la tarea | `title` obligatorio + `description` opcional | Modelo, formulario y OpenAPI |
-| 2 | "TanStack" | Query + Router (+ Form opcional) | Dependencias del web |
+| 1 | Campos de la tarea | **Decidido (2026-12-16).** `id` (lo asigna el sistema), `title` obligatorio, `description` opcional, fecha de creación `dd-mmm-yy` y hora de creación `hh:mm`. El formato es de presentación: la API conserva `createdAt` en ISO 8601 UTC y la UI lo formatea | Modelo, formulario y OpenAPI |
+| 2 | "TanStack" | **Aceptado (2026-12-16).** Query + Router (+ Form opcional) | Dependencias del web |
 | 3 | Dónde vive `libs` | `apps/web/src/libs` con alias `@libs` | Si se quiere compartir con otras apps → `packages/ui` |
 | 4 | Nº de servicios Go | Uno (`tasks`); el gateway lleva la auth | Si auth va a Go → segundo servicio `auth/users` |
 | 5 | Firebase Auth vs OIDC propio | OIDC propio en gateway (control de la emisión del JWT) | Firebase Auth simplifica SSO pero complica la emisión y verificación propias del JWT |
-| 6 | Hosting | Cloud Run + Firebase Hosting | Configuración de despliegue y cabeceras CSP |
-| 7 | CI/CD | GitHub Actions | Sintaxis de pipelines |
-| 8 | Despliegue automático a QA | Deploy al hacer merge a `QA` | No especificado: confirmar |
+| 6 | Hosting | **Aceptado (2026-12-16).** Cloud Run + Firebase Hosting | Configuración de despliegue y cabeceras CSP |
+| 7 | CI/CD | **Aceptado (2026-12-16).** GitHub Actions | Sintaxis de pipelines |
+| 8 | Despliegue automático a QA | **Decidido (2026-12-16).** Deploy automático al hacer merge a `QA` | Pipeline de despliegue (E6) |
 | 9 | "Validar httpOnly para QA" | Sustituido por ADR 0001: sin cookies; validar CSP, ausencia de `Set-Cookie` y de tokens en almacenamiento | — |
 | 10 | Umbral de intentos (F2) | 5 intentos / 15 min / IP | Configurable por variable de entorno |
-| 11 | Eliminación | Borrado físico con confirmación | Si se quiere papelera → *soft delete* |
+| 11 | Eliminación | **Decidido (2026-12-16).** Borrado físico con confirmación; no es un sistema "real", el *soft delete* queda para sistemas de otro tipo | — |
 | 12 | Sesión en local (dev) | Sin cookies: CORS con el origen del SPA local | — |
 
 ## 8. Riesgos
