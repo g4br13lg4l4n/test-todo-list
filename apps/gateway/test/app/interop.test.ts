@@ -43,6 +43,32 @@ describe('un JWT del gateway se verifica con el JWKS publicado', () => {
     expect(Object.keys(payload).sort()).toEqual(['aud', 'email', 'exp', 'iat', 'iss', 'jti', 'name', 'sub'])
   })
 
+  it('cumple lo que exige el servicio Go: kid en el JWKS, iss/aud exactos, exp e iat reales y sub válido como id de users/{sub}', async () => {
+    const before = Math.floor(Date.now() / 1000)
+    const { accessToken } = await t.signIn()
+    const jwks = (await (await fetch(`${baseUrl}/.well-known/jwks.json`)).json()) as { keys: (JWK & { kid: string })[] }
+    const header = decodeProtectedHeader(accessToken)
+    const payload = JSON.parse(Buffer.from(accessToken.split('.')[1] as string, 'base64url').toString('utf8')) as Record<string, unknown>
+
+    expect(header.alg).toBe('ES256')
+    expect(jwks.keys.map((key) => key.kid)).toContain(header.kid)
+    for (const key of jwks.keys) expect(key).toMatchObject({ kty: 'EC', crv: 'P-256', use: 'sig', alg: 'ES256' })
+    expect(t.config.jwtIssuer.endsWith('/')).toBe(false)
+    expect(payload.iss).toBe(t.config.jwtIssuer)
+    expect(payload.aud).toBe(t.config.jwtAudience)
+    expect(typeof payload.exp).toBe('number')
+    // iat sale del reloj real del gateway: Go invalida un iat futuro (más de 30 s de tolerancia).
+    expect(payload.iat as number).toBeGreaterThanOrEqual(before - 1)
+    expect(payload.iat as number).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 1)
+    const sub = payload.sub as string
+    expect(sub).toBe(sub.trim())
+    expect(sub.length).toBeGreaterThan(0)
+    expect(sub.length).toBeLessThanOrEqual(255)
+    expect(sub).not.toContain('/')
+    expect(['.', '..']).not.toContain(sub)
+    expect(sub).not.toMatch(/^__.*__$/)
+  })
+
   it('verificación independiente con node:crypto y el JWK publicado (firma ES256 en formato r||s)', async () => {
     const { accessToken } = await t.signIn()
     const [header, payload, signature] = accessToken.split('.') as [string, string, string]
