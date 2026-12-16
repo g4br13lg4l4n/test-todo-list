@@ -9,7 +9,7 @@ Fuente: `requeriments.md`. Estado del repo al momento del análisis: greenfield 
 ### Fase 1 (ambiente QA)
 - SPA con login SSO Google, header con el nombre del usuario, listado de tareas y CRUD de tareas (completar con click sobre el elemento).
 - Monorepo con frontend, gateway y servicios Go.
-- Sesión con SSO + refresh token + cookies httpOnly.
+- Sesión con SSO + JWT de acceso en memoria, sin cookies ni refresh token (ADR 0001).
 - API documentada y probada con OpenAPI.
 - Reglas de Git y pipelines de verificación (lint, test, build).
 
@@ -34,7 +34,7 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 | RF-05 | Editar tarea | Modifica título (y descripción si aplica); persiste y se refleja en la lista. |
 | RF-06 | Eliminar tarea | Con confirmación; desaparece de la lista y de Firestore. |
 | RF-07 | Completar/descompletar | Click sobre el elemento alterna el estado; indicador visual (tachado/ícono). Los botones editar/eliminar no disparan el toggle (`stopPropagation`). |
-| RF-08 | Cierre de sesión | Invalida refresh token en servidor y limpia cookies. |
+| RF-08 | Cierre de sesión | Descarta el JWT en memoria y evita el re-login silencioso hasta una acción explícita. Sin estado en servidor: el JWT ya emitido sigue válido hasta expirar (≤15 min). |
 | RF-09 (F2) | Límite de intentos de login por IP | Superado el umbral → HTTP 429 con `Retry-After`; se libera tras la ventana. |
 
 ## 3. Requerimientos no funcionales
@@ -45,7 +45,7 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 | RNF-02 | Arquitectura backend | DDD + Clean Architecture; Firestore como *driven adapter* (puerto de salida en el dominio, implementación en infraestructura). |
 | RNF-03 | Arquitectura frontend | Clean code + **TDD**. Componentes simples reutilizables en `libs`, importables desde un único punto (barrel `index.ts` + alias). |
 | RNF-04 | API | OpenAPI como fuente de verdad: documentación, validación y tests de contrato. Todos los endpoints comentados/documentados. |
-| RNF-05 | Seguridad | SSO + refresh token + cookies; **validar en QA** que las cookies de sesión son `httpOnly` (más `Secure` y `SameSite`). |
+| RNF-05 | Seguridad | SSO con Google + JWT de acceso en memoria, sin cookies ni refresh token (ADR 0001, que sustituye el requisito original de cookies `httpOnly`). Anti-XSS: CSP estricta, salida como texto, validación OpenAPI. **Validar en QA**: cabeceras CSP y `nosniff`, ausencia de `Set-Cookie` y de tokens en el almacenamiento del navegador. |
 | RNF-06 | Ambientes | QA en Fase 1; PROD en Fase 2. |
 | RNF-07 | Git | Sin push directo a QA; todo cambio vía PR. QA no se puede eliminar. Pipeline obligatorio (verificación + compilación) como check requerido. |
 | RNF-08 (F2) | Seguridad de dependencias | Pipeline que falle ante vulnerabilidades reportadas en npm y Go. |
@@ -56,12 +56,12 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 
 ```
  Navegador (SPA React/Vite)
-      │  HTTPS + cookies httpOnly (mismo sitio)
+      │  HTTPS + Authorization: Bearer (JWT)
       ▼
  API Gateway — Node/Express
-   · OIDC Google (code flow)  · sesión/refresh  · CSRF
+   · OIDC Google (code flow)  · emisión JWT + JWKS
    · rate limit (F2)          · validación OpenAPI · proxy
-      │  HTTP/REST (OpenAPI) + identidad del usuario verificada
+      │  HTTP/REST (OpenAPI) + JWT reenviado
       ▼
  Servicio Tasks — Go (Clean/DDD)
    domain → application (use cases) → ports
@@ -71,10 +71,10 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 ```
 
 **Decisiones recomendadas**
-1. **Patrón BFF para auth**: el gateway ejecuta el flujo OAuth2/OIDC con Google, emite un access token corto (≈15 min) y un refresh token con **rotación y detección de reuso** (≈7 días), ambos en cookies `httpOnly; Secure; SameSite=Lax`. El SPA nunca ve tokens (nada en localStorage).
-2. **Mismo sitio para SPA y gateway** (mismo dominio o subdominios, o rewrites del hosting hacia el gateway) para que `SameSite` funcione sin CORS con credenciales cruzadas.
-3. **CSRF**: `SameSite` + token/header personalizado en métodos mutantes.
-4. **Gateway ↔ Go**: REST/JSON descrito con OpenAPI (más simple de probar que gRPC para este caso). Autenticación servicio-a-servicio con identidad de servicio de GCP; el gateway propaga el `userId` ya verificado.
+1. **Autenticación en el gateway, JWT sin cookies** (ADR 0001): el gateway ejecuta el flujo OIDC con Google y emite un JWT de acceso corto (≈15 min, ES256) con `kid`; publica la clave pública en JWKS. No hay refresh token ni sesión en servidor: el SPA guarda el JWT solo en memoria y, al recargar, intenta un re-login silencioso con Google (`prompt=none`).
+2. **SPA y gateway pueden estar en orígenes distintos**: sin cookies no depende de `SameSite`; el gateway permite CORS solo para el origen exacto del SPA y la cabecera `Authorization`.
+3. **Defensa anti-XSS en lugar de `httpOnly`**: CSP estricta (`script-src 'self'` más orígenes propios; `connect-src` solo el gateway), datos de usuario siempre como texto, validación de entradas contra OpenAPI y dependencias auditadas. No hay CSRF porque ninguna credencial se envía automáticamente.
+4. **Gateway ↔ Go**: REST/JSON descrito con OpenAPI. El gateway reenvía el JWT sin interpretarlo; Go lo verifica con la clave pública (JWKS) y toma el `userId` de `sub`. Go solo es invocable por el gateway (IAM de Cloud Run).
 5. **Solo el servicio Go accede a Firestore** (Admin SDK); reglas de Firestore en deny-all para clientes.
 6. **Hosting GCP sugerido** (no especificado en requerimientos): Cloud Run para gateway y servicio Go; Firebase Hosting o Cloud Storage+CDN para el SPA; un **proyecto GCP por ambiente** (qa / prod).
 7. **Contract-first**: spec OpenAPI → Swagger UI en el gateway, validación de request/response en runtime, cliente TypeScript generado (`openapi-typescript`) y tests de contrato en CI.
@@ -97,13 +97,13 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 ### Modelo de datos (Firestore)
 - `users/{uid}`: `email`, `displayName`, `photoURL`, `createdAt`.
 - `users/{uid}/tasks/{taskId}`: `title`, `description?`, `completed`, `completedAt?`, `createdAt`, `updatedAt`. (Subcolección por usuario → aislamiento natural y consultas sin índice compuesto.)
-- `sessions/{sessionId}`: hash del refresh token, `userId`, `expiresAt`, `revokedAt?`, familia de rotación.
 
 ### Contrato API (borrador)
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/auth/google` · `/auth/google/callback` | Inicio / retorno del SSO |
-| POST | `/auth/refresh` · `/auth/logout` | Rotación / cierre de sesión |
+| POST | `/auth/token` | Canje del código PKCE por el JWT de acceso |
+| GET | `/.well-known/jwks.json` | Clave pública para que Go verifique el JWT |
 | GET | `/me` | Usuario actual (para el header) |
 | GET/POST | `/tasks` | Listar / crear |
 | PATCH/DELETE | `/tasks/{id}` | Editar o alternar `completed` / eliminar |
@@ -115,7 +115,7 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 - **Gateway**: Vitest/Jest + Supertest; mocks del servicio Go y de Google OIDC.
 - **Go**: `testing` + testify; use cases con repositorio *fake* (puerto), adaptador Firestore contra el **Firestore Emulator**.
 - **Contrato**: validación de respuestas contra OpenAPI en CI.
-- **Seguridad (QA)**: prueba automatizada que verifica `Set-Cookie` con `HttpOnly; Secure; SameSite` en login y refresh.
+- **Seguridad (QA)**: pruebas automatizadas de que ninguna respuesta lleva `Set-Cookie`, de que las cabeceras CSP y `nosniff` están presentes, de que el JWT no se persiste en el navegador y de que un payload XSS en una tarea se renderiza como texto.
 
 ## 6. Git y CI/CD
 - Ramas: `QA` protegida (PR obligatorio, check de CI requerido, sin force-push, **sin borrado**); ramas de trabajo `feature/*` → PR a `QA`. En Fase 2, rama `main` (o `prod`) protegida igual, con promoción QA → PROD por PR.
@@ -134,18 +134,18 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 | 2 | "TanStack" | Query + Router (+ Form opcional) | Dependencias del web |
 | 3 | Dónde vive `libs` | `apps/web/src/libs` con alias `@libs` | Si se quiere compartir con otras apps → `packages/ui` |
 | 4 | Nº de servicios Go | Uno (`tasks`); el gateway lleva la auth | Si auth va a Go → segundo servicio `auth/users` |
-| 5 | Firebase Auth vs OIDC propio | OIDC propio en gateway (control de cookies/refresh) | Firebase Auth simplifica SSO pero complica cookies/refresh propios |
-| 6 | Hosting | Cloud Run + Firebase Hosting | Configuración de despliegue y cookies |
+| 5 | Firebase Auth vs OIDC propio | OIDC propio en gateway (control de la emisión del JWT) | Firebase Auth simplifica SSO pero complica la emisión y verificación propias del JWT |
+| 6 | Hosting | Cloud Run + Firebase Hosting | Configuración de despliegue y cabeceras CSP |
 | 7 | CI/CD | GitHub Actions | Sintaxis de pipelines |
 | 8 | Despliegue automático a QA | Deploy al hacer merge a `QA` | No especificado: confirmar |
-| 9 | "Validar httpOnly para QA" | Test automatizado + checklist manual en QA | — |
+| 9 | "Validar httpOnly para QA" | Sustituido por ADR 0001: sin cookies; validar CSP, ausencia de `Set-Cookie` y de tokens en almacenamiento | — |
 | 10 | Umbral de intentos (F2) | 5 intentos / 15 min / IP | Configurable por variable de entorno |
 | 11 | Eliminación | Borrado físico con confirmación | Si se quiere papelera → *soft delete* |
-| 12 | Sesión en local (dev) | `Secure` desactivado solo en `localhost` | — |
+| 12 | Sesión en local (dev) | Sin cookies: CORS con el origen del SPA local | — |
 
 ## 8. Riesgos
 - **Sobre-ingeniería**: microservicios + DDD + gateway para un CRUD simple; mitigar con un único servicio Go y límites claros desde el inicio.
-- **Cookies/CORS** si SPA y gateway quedan en sitios distintos → resolver en el diseño de dominios.
+- **XSS**: sin `httpOnly`, un XSS que salte la CSP puede usar el JWT mientras la pestaña esté abierta; mitigar con CSP estricta, salida como texto, validación y auditoría de dependencias.
 - **IP real tras proxies** (Cloud Run/LB): configurar `trust proxy` y estrategia de rate-limit compartida (Firestore/Redis) si hay varias instancias, o el límite por IP no será fiable.
 - **Vite 8**: validar compatibilidad de plugins (Tailwind, Vitest) y versión mínima de Node.
 - **Protección de ramas** depende de permisos y plan del remoto (GitHub).
@@ -159,10 +159,10 @@ Subtareas, etiquetas, fechas de vencimiento, compartir listas, notificaciones, m
 | E0 Fundaciones | Monorepo, commit inicial, rama QA, protección, plantilla PR, CI base (lint/test/build) | 1 |
 | E1 Contrato | OpenAPI de auth, `/me`, `/tasks`; Swagger UI; generación de cliente | 1 |
 | E2 Servicio Tasks (Go) | Dominio, casos de uso, adaptador Firestore, tests con emulador | 1 |
-| E3 Gateway + Auth | OIDC Google, sesiones, refresh con rotación, cookies, CSRF, proxy a Go | 1 |
+| E3 Gateway + Auth | OIDC Google, emisión de JWT (ES256) y JWKS, PKCE, CORS, proxy a Go | 1 |
 | E4 Frontend base | Vite 8, Tailwind, Font Awesome, TanStack, `libs`, login, layout/header | 1 |
 | E5 Frontend tareas | Listado, crear, editar, eliminar, toggle (TDD, optimista) | 1 |
-| E6 Ambiente QA | Proyecto GCP QA, despliegues, secretos, verificación httpOnly | 1 |
+| E6 Ambiente QA | Proyecto GCP QA, despliegues, secretos, cabeceras CSP en el hosting, verificación anti-XSS | 1 |
 | E7 Rate limit login | Límite por IP, 429, pruebas | 2 |
 | E8 Escaneo de dependencias | Pipeline audit + govulncheck + Dependabot | 2 |
 | E9 Ambiente PROD | Proyecto GCP PROD, ramas/promoción, secretos, despliegue | 2 |
