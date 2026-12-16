@@ -1,6 +1,6 @@
 ---
 feature: task-create
-status: draft              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: approved              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-04, RF-03, RNF-03, RNF-05]
 api: [createTask]
 ---
