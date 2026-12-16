@@ -8,6 +8,12 @@ apis:
     root: contracts/openapi/tasks.yaml
   gateway:
     root: contracts/openapi/gateway.yaml
+    rules:
+      # El login es una redirección (302, sin 2XX) y el JWKS público no puede fallar por
+      # petición del cliente (sin 4XX): ambas reglas no aplican a esos endpoints.
+      # scripts/contracts/gateway.contract.test.mjs exige éxito (2XX o 302) y 4XX en cada operación salvo el JWKS.
+      operation-2xx-response: off
+      operation-4xx-response: off
 
 rules:
   operation-operationId: error

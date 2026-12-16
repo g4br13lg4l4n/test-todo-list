@@ -343,3 +343,11 @@ test('cabeceras: X-Content-Type-Options nosniff en toda respuesta; CORS sin cred
   assert.match(d, /origen exacto/i)
   assert.ok(!/Access-Control-Allow-Origin:\s*\*/.test(d), 'sin comodín en CORS')
 })
+
+test('toda operación declara una respuesta de éxito (2XX, o 302 en el login) y 4XX salvo el JWKS', () => {
+  for (const { id, op: o } of operations()) {
+    const codes = Object.keys(o.responses)
+    assert.ok(codes.some((c) => /^2/.test(c) || (c === '302' && /^startGoogleLogin|googleLoginCallback$/.test(o.operationId))), `${id}: sin respuesta de éxito`)
+    if (o.operationId !== 'getJwks') assert.ok(codes.some((c) => /^4/.test(c)), `${id}: sin respuesta 4XX`)
+  }
+})
