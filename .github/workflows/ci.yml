@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [QA, main]
+  push:
+    branches: [QA, main]
+
+# Sin filtro por paths a propósito: los checks requeridos de una regla de
+# protección quedarían "pendientes" para siempre si el workflow se omite.
+# La velocidad se obtiene con caché, no saltando jobs.
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: Node (lint, test, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  go:
+    name: Go (vet, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/tasks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/tasks/go.mod
+          # Sin dependencias aún (no hay go.sum). Activar caché en la épica E2.
+          cache: false
+      - name: Formato (gofmt)
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build ./...

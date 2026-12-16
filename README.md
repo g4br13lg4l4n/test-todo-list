@@ -2,7 +2,7 @@
 
 Aplicación web de lista de tareas (SPA) organizada como **monorepo**. Los usuarios inician sesión con Google (SSO) y gestionan sus tareas personales: crear, editar, eliminar y marcar como completadas.
 
-> Estado: **análisis de requerimientos completado, sin código todavía.** El detalle completo está en [docs/analisis-requerimientos.md](docs/analisis-requerimientos.md) y la fuente original en [requeriments.md](requeriments.md).
+> Estado: **análisis de requerimientos completado, sin código todavía.** El detalle completo está en [docs/analisis-requerimientos.md](docs/analisis-requerimientos.md) y la fuente original en [requeriments.md](docs/requeriments.md).
 
 ## Funcionalidad
 
@@ -77,4 +77,4 @@ docs/             Análisis y decisiones
 ## Documentación
 
 - [Análisis de requerimientos](docs/analisis-requerimientos.md)
-- [Requerimientos originales](requeriments.md)
+- [Requerimientos originales](docs/requeriments.md)
