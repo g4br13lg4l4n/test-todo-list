@@ -117,8 +117,33 @@ describe('deploy-qa.yml', () => {
     assert.ok(text.includes('render-firebase-config.mjs'))
   })
 
-  it('no decide la IAM servicio a servicio (pendiente de ADR)', () => {
-    assert.doesNotMatch(deployText, /--allow-unauthenticated|--no-allow-unauthenticated|add-iam-policy-binding|X-Serverless-Authorization/)
+  describe('IAM servicio a servicio (ADR 0002, opción A)', () => {
+    const run = (job) => (jobs[job].steps ?? []).map((s) => s.run ?? '').join('\n')
+
+    it('tasks se despliega privado y solo la cuenta del gateway es invocador', () => {
+      const tasks = run('deploy-tasks')
+      assert.match(tasks, /--no-allow-unauthenticated/)
+      assert.doesNotMatch(tasks, /(?<!no-)--allow-unauthenticated/)
+      assert.match(tasks, /add-iam-policy-binding/)
+      assert.match(tasks, /roles\/run\.invoker/)
+      assert.match(JSON.stringify(jobs['deploy-tasks']), /GATEWAY_RUNTIME_SERVICE_ACCOUNT/)
+      assert.doesNotMatch(tasks, /allUsers|allAuthenticatedUsers/)
+    })
+
+    it('el gateway es público (lo llama el SPA) y usa GO_SERVICE_AUTH=cloudrun-iam', () => {
+      const gateway = run('deploy-gateway')
+      assert.match(gateway, /(?<!no-)--allow-unauthenticated/)
+      assert.match(gateway, /GO_SERVICE_AUTH=cloudrun-iam/)
+    })
+
+    it('el workflow nunca concede invocación a allUsers sobre tasks ni configura la cabecera', () => {
+      assert.doesNotMatch(deployText, /allUsers|allAuthenticatedUsers/)
+      assert.doesNotMatch(deployText, /X-Serverless-Authorization/)
+    })
+
+    it('la cuenta de servicio del gateway es obligatoria para desplegar', () => {
+      assert.ok(JSON.stringify(jobs.config).includes('GATEWAY_RUNTIME_SERVICE_ACCOUNT'))
+    })
   })
 })
 

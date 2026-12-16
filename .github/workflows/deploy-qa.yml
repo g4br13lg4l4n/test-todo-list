@@ -45,12 +45,13 @@ jobs:
           TASKS_SERVICE_URL: ${{ vars.TASKS_SERVICE_URL }}
           SPA_PUBLIC_URL: ${{ vars.SPA_PUBLIC_URL }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GATEWAY_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GATEWAY_RUNTIME_SERVICE_ACCOUNT }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           missing=""
           for name in GCP_PROJECT_ID GCP_REGION GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT \
                       ARTIFACT_REGISTRY_REPO FIREBASE_PROJECT_ID GATEWAY_PUBLIC_URL TASKS_SERVICE_URL \
-                      SPA_PUBLIC_URL GOOGLE_CLIENT_ID; do
+                      SPA_PUBLIC_URL GOOGLE_CLIENT_ID GATEWAY_RUNTIME_SERVICE_ACCOUNT; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ "$REF_NAME" != "QA" ]; then
@@ -143,8 +144,9 @@ jobs:
           docker push "$IMAGE"
 
   # Go primero: el gateway necesita su URL (TASKS_SERVICE_URL, variable del repositorio).
-  # La IAM servicio a servicio (quién puede invocar Cloud Run de tasks) NO se decide aquí: queda
-  # pendiente del ADR (ver infra/README.md). Hasta entonces el servicio conserva la política por defecto.
+  # IAM servicio a servicio (ADR 0002, opción A): tasks es privado y solo la cuenta de servicio del
+  # gateway tiene roles/run.invoker. El ID token lo envía el gateway en una cabecera aparte, ver ADR 0002;
+  # aquí solo se configura la plataforma.
   deploy-tasks:
     name: Desplegar tasks (Cloud Run)
     needs: [config, images]
@@ -165,13 +167,19 @@ jobs:
           REGION: ${{ vars.GCP_REGION }}
           IMAGE: ${{ needs.images.outputs.tasks_image }}
           RUNTIME_SA: ${{ vars.TASKS_RUNTIME_SERVICE_ACCOUNT }}
+          GATEWAY_SA: ${{ vars.GATEWAY_RUNTIME_SERVICE_ACCOUNT }}
           ISSUER: ${{ vars.GATEWAY_PUBLIC_URL }}
         run: |
           gcloud run deploy todo-list-tasks-qa \
             --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --no-allow-unauthenticated \
             --set-env-vars "^@^JWT_ISSUER=$ISSUER@JWT_AUDIENCE=todo-list-api-qa@FIRESTORE_PROJECT_ID=$PROJECT" \
             ${RUNTIME_SA:+--service-account "$RUNTIME_SA"} \
             --quiet
+          # Único invocador de tasks: la cuenta de servicio del gateway.
+          gcloud run services add-iam-policy-binding todo-list-tasks-qa \
+            --project "$PROJECT" --region "$REGION" \
+            --member "serviceAccount:$GATEWAY_SA" --role roles/run.invoker --quiet
 
   deploy-gateway:
     name: Desplegar gateway (Cloud Run)
@@ -198,10 +206,12 @@ jobs:
           TASKS_URL: ${{ vars.TASKS_SERVICE_URL }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: |
+          # El gateway es público a propósito (lo llama el SPA); la protección de tasks es la IAM del ADR 0002.
           # PORT lo fija Cloud Run. Los secretos salen de Secret Manager (nunca del repo ni de variables).
           gcloud run deploy todo-list-gateway-qa \
             --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
-            --set-env-vars "^@^APP_ENV=qa@JWT_ISSUER=$ISSUER@JWT_AUDIENCE=todo-list-api-qa@SPA_ORIGIN=$SPA_ORIGIN@SPA_CALLBACK_URL=$SPA_ORIGIN/auth/callback@GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID@TASKS_SERVICE_URL=$TASKS_URL@TRUST_PROXY=1" \
+            --allow-unauthenticated \
+            --set-env-vars "^@^APP_ENV=qa@JWT_ISSUER=$ISSUER@JWT_AUDIENCE=todo-list-api-qa@SPA_ORIGIN=$SPA_ORIGIN@SPA_CALLBACK_URL=$SPA_ORIGIN/auth/callback@GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID@TASKS_SERVICE_URL=$TASKS_URL@GO_SERVICE_AUTH=cloudrun-iam@TRUST_PROXY=1" \
             --set-secrets "JWT_SIGNING_KEY=JWT_SIGNING_KEY:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest" \
             ${RUNTIME_SA:+--service-account "$RUNTIME_SA"} \
             --quiet
