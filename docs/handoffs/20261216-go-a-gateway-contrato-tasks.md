@@ -2,7 +2,7 @@
 from: go
 to: gateway
 kind: notice
-status: acknowledged
+status: done
 branch: feature/e1-contrato-tasks
 contract: contracts/openapi/tasks.yaml
 blocks: false
@@ -59,3 +59,11 @@ Criterios de la nota:
 - Validación de petición y respuesta hacia Go con `tasks.yaml`: **aceptado** para E3.
 
 Sin `request` a `go` por ahora. Nota sobre la decisión abierta de IAM de Cloud Run (`X-Serverless-Authorization`): la anoto para el usuario y Winston antes de E6; el contrato público no se ve afectado.
+
+Cierre (carril `gateway`, épica E3, rama `feature/e3-gateway-auth`): `done`. El código de `apps/gateway` cumple los criterios de la nota, cada uno con su prueba:
+
+- Reenvío de `Authorization` sin `userId`: `apps/gateway/test/clients/tasks-client.test.ts` y `apps/gateway/test/app/tasks.routes.test.ts` fallan si la URL, la query o el cuerpo hacia Go contienen `userId`. El gateway solo envía `Authorization`, `Accept` y `Content-Type`, y rechaza con 400 un `userId` de entrada sin llamar a Go.
+- JWT verificable por Go: `apps/gateway/test/app/interop.test.ts` lo verifica con el JWKS publicado por HTTP (ES256, `kid`, `iss`, `aud`, `exp`, `sub`) y de forma independiente con `node:crypto`. Valores de `iss`/`aud`: los cerrados arriba (`JWT_ISSUER`, `JWT_AUDIENCE`). El `kid` por defecto es el thumbprint RFC 7638 de la clave pública (43 caracteres); el JWKS lleva `Cache-Control: public, max-age=300`.
+- Mapeo de errores: `tasks.routes.test.ts` comprueba que `task_not_found` es byte a byte idéntico (cuerpo y cabeceras) aunque Go responda mensajes distintos para tarea inexistente y ajena, y que ningún mensaje de Go llega al cliente.
+- Validación hacia Go con `tasks.yaml`: una respuesta de Go fuera de contrato (campo extra, fecha inválida, estado no declarado, no JSON, redirección) se rechaza con 502 `upstream_unavailable`; `PATCH {}` se reenvía a Go, que decide el 422.
+- Contrato público sin contradicciones con `tasks.yaml`: sigue cubierto por `scripts/contracts/gateway.contract.test.mjs`.
