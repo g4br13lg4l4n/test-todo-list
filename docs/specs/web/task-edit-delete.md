@@ -1,6 +1,6 @@
 ---
 feature: task-edit-delete
-status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: draft              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-05, RF-06, RNF-03, RNF-05]
 api: [updateTask, deleteTask]
 ---
@@ -80,6 +80,10 @@ Propagación, sesión y seguridad (RNF-05)
 - AC-29: THE SYSTEM SHALL NOT guardar el JWT, el texto en edición ni los datos de las tareas en `localStorage`, `sessionStorage` ni `IndexedDB`.
 - AC-30: WHEN una operación falla y se revierte, THE SYSTEM SHALL no alterar otras tareas de la lista ni otras operaciones en curso.
 
+Paginación (AC-31 y AC-32 añadidos al implementar la paginación de `tasks-list.md`)
+- AC-31: WHEN el usuario edita o elimina una tarea de cualquier página cargada, THE SYSTEM SHALL aplicar el cambio en su sitio (la caché paginada) sin mover tareas entre páginas, sin reordenar y sin pedir páginas nuevas por ello (la reconciliación de AC-21 y AC-24 es aparte); un rollback devuelve la tarea a su posición en su página.
+- AC-32: WHEN se elimina una tarea con `nextCursor` pendiente, THE SYSTEM SHALL seguir pidiendo la página siguiente con el mismo `nextCursor` ya recibido (un cursor es una posición, no una referencia a una tarea) y NOT mostrar duplicados.
+
 ## Fuera de alcance
 - Alternar `completed` (`task-toggle.md`); crear (`task-create.md`).
 - Deshacer una eliminación, papelera o borrado lógico (decisión del análisis §7: borrado físico).
@@ -152,3 +156,5 @@ Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`co
 | AC-28 | RNF-05 | updateTask, deleteTask | `src/features/tasks/xss.test.tsx` › payload XSS como texto en edición, diálogo y nombres; `src/features/tasks/TaskItem.test.tsx` › nombres accesibles |
 | AC-29 | RNF-05 | updateTask, deleteTask | `src/features/tasks/no-persistence.test.tsx` › nada en el almacenamiento |
 | AC-30 | RF-05, RF-06 | updateTask, deleteTask | `src/features/tasks/pending-lock.test.tsx` › el rollback no toca otras tareas; `src/features/tasks/delete-task.test.tsx` › AC-30 |
+| AC-31 | RF-05, RF-06 | updateTask, deleteTask | `src/features/tasks/edit-task.test.tsx` › AC-31: edita en la segunda página; `src/features/tasks/delete-task.test.tsx` › AC-31: elimina en la segunda página y el rollback conserva la posición |
+| AC-32 | RF-06 | deleteTask, listTasks | `src/features/tasks/delete-task.test.tsx` › AC-32: eliminar no invalida el cursor emitido |

@@ -1,6 +1,6 @@
 ---
 feature: task-create
-status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: draft              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-04, RF-03, RNF-03, RNF-05]
 api: [createTask]
 ---
@@ -50,7 +50,7 @@ Envío y actualización optimista
 - AC-09: WHEN se envía el formulario, THE SYSTEM SHALL, antes de recibir la respuesta, insertar la tarea arriba de la lista con el título y la descripción enviados, marcada "Guardando…", limpiar el formulario y devolver el foco a "Título".
 - AC-10: WHILE la tarea está en estado "Guardando…", THE SYSTEM SHALL NOT permitir completarla, editarla ni eliminarla.
 - AC-11: WHEN `createTask` responde `201`, THE SYSTEM SHALL sustituir la tarea optimista por la tarea devuelta, sin duplicados ni parpadeo del orden, y anunciar "Tarea creada" en una región `role="status"`.
-- AC-12: WHEN la operación termina (éxito o error), THE SYSTEM SHALL reconciliar la lista volviendo a pedir `listTasks`, de modo que el resultado final coincida con el servidor y no haya tareas duplicadas.
+- AC-12: WHEN la operación termina (éxito o error), THE SYSTEM SHALL reconciliar la lista volviendo a pedir `listTasks` (todas las páginas ya cargadas: `tasks-list.md` AC-39), de modo que el resultado final coincida con el servidor y no haya tareas duplicadas.
 - AC-13: WHEN el usuario envía dos tareas seguidas antes de que responda la primera, THE SYSTEM SHALL mostrar ambas tareas optimistas y confirmar o revertir cada una de forma independiente.
 
 Errores y rollback
@@ -70,6 +70,10 @@ Sesión y seguridad (RNF-05)
 
 Accesibilidad
 - AC-25: THE SYSTEM SHALL asociar cada mensaje de error de campo con su campo (`aria-invalid`, `aria-describedby`) y permitir completar todo el flujo (escribir, enviar, corregir) solo con teclado.
+
+Paginación (AC-26 y AC-27 añadidos al implementar la paginación de `tasks-list.md`)
+- AC-26: WHEN el usuario crea una tarea y la lista tiene una o más páginas cargadas (con o sin `nextCursor`), THE SYSTEM SHALL insertar la tarea, optimista y luego confirmada, al principio de lo cargado (antes de las tareas de la primera página), sin reordenar las demás y sin pedir páginas nuevas por ello (la reconciliación de AC-12 es aparte).
+- AC-27: IF la reconciliación o una página siguiente devuelve de nuevo la tarea ya creada (mismo `id`, en cualquier página), THEN THE SYSTEM SHALL mostrarla una sola vez (`tasks-list.md` AC-33).
 
 ## Fuera de alcance
 - Edición, eliminación y alternar completada (`task-edit-delete.md`, `task-toggle.md`).
@@ -136,3 +140,5 @@ Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`co
 | AC-23 | RNF-05 | createTask | `src/features/tasks/create-task.test.tsx` › payload XSS como texto |
 | AC-24 | RNF-05 | createTask | `src/features/tasks/no-persistence.test.tsx` › nada de la tarea ni del JWT en el almacenamiento |
 | AC-25 | RF-04 | — | `src/features/tasks/TaskForm.test.tsx` › errores asociados y uso solo con teclado |
+| AC-26 | RF-03, RF-04 | createTask | `src/features/tasks/create-task.test.tsx` › AC-26: con varias páginas cargadas la tarea entra al principio, sin pedir más páginas |
+| AC-27 | RF-03, RF-04 | createTask, listTasks | `src/features/tasks/create-task.test.tsx` › AC-27: si otra página trae la tarea creada se muestra una sola vez |

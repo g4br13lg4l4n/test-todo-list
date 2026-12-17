@@ -10,10 +10,12 @@ Solo el usuario cambia el estado a `approved`. Las specs de login y layout-heade
 |---|---|---|---|---|---|
 | [`login.md`](login.md) | E4 | `implemented` (aprobada por el usuario el 2026-12-16; implementada en E4) | RF-01, RF-08, RNF-05, RNF-03 | startGoogleLogin, googleLoginCallback, exchangeToken, getMe | 29 |
 | [`layout-header.md`](layout-header.md) | E4 | `implemented` (aprobada por el usuario el 2026-12-16; implementada en E4) | RF-02, RF-08, RNF-05, RNF-03 | getMe | 20 |
-| [`tasks-list.md`](tasks-list.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-03, RNF-03, RNF-05 | listTasks | 22 |
-| [`task-create.md`](task-create.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-04, RF-03, RNF-03, RNF-05 | createTask | 25 |
-| [`task-edit-delete.md`](task-edit-delete.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-05, RF-06, RNF-03, RNF-05 | updateTask, deleteTask | 30 |
-| [`task-toggle.md`](task-toggle.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-07, RNF-03, RNF-05 | updateTask | 22 |
+| [`tasks-list.md`](tasks-list.md) | E5 | `draft` (AC-24 a AC-39 nuevos: paginación por cursor y scroll infinito; pendiente de aprobación del usuario) | RF-03, RNF-03, RNF-05 | listTasks | 38 (22 + 16 de paginación; el AC-23 «ID visible» está en otra rama) |
+| [`task-create.md`](task-create.md) | E5 | `draft` (AC-26 y AC-27 nuevos por la paginación; pendiente de aprobación del usuario) | RF-04, RF-03, RNF-03, RNF-05 | createTask | 27 |
+| [`task-edit-delete.md`](task-edit-delete.md) | E5 | `draft` (AC-31 y AC-32 nuevos por la paginación; pendiente de aprobación del usuario) | RF-05, RF-06, RNF-03, RNF-05 | updateTask, deleteTask | 32 |
+| [`task-toggle.md`](task-toggle.md) | E5 | `draft` (AC-23 nuevo por la paginación; pendiente de aprobación del usuario) | RF-07, RNF-03, RNF-05 | updateTask | 23 |
+
+Las cuatro specs de tareas pasaron a `draft` por la paginación por cursor (E5, PR en borrador, handoff `20261216-gateway-a-ui-paginacion-listado.md`): solo el usuario las vuelve a `approved`.
 
 `tasks-list.md` es la referencia común de las specs de tareas (mapa de mensajes por `code`, región de avisos, estructura del elemento).
 

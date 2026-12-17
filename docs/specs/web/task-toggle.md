@@ -1,6 +1,6 @@
 ---
 feature: task-toggle
-status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: draft              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-07, RNF-03, RNF-05]
 api: [updateTask]
 ---
@@ -68,6 +68,9 @@ Accesibilidad
 - AC-21: WHILE el usuario alterna una tarea con teclado, THE SYSTEM SHALL mantener el foco en el control de esa tarea (no se pierde al actualizar la lista).
 - AC-22: THE SYSTEM SHALL anunciar el cambio de estado mediante `aria-checked` del control y NOT usar una alerta para un éxito.
 
+Paginación (AC-23 añadido al implementar la paginación de `tasks-list.md`)
+- AC-23: WHEN el usuario alterna una tarea de cualquier página cargada, THE SYSTEM SHALL cambiar su estado en su sitio, sin moverla de página ni reordenar la lista y sin pedir páginas nuevas por ello (la reconciliación es aparte); un error revierte solo esa tarea.
+
 ## Fuera de alcance
 - Editar y eliminar (`task-edit-delete.md`); crear (`task-create.md`).
 - Reordenar o agrupar las tareas completadas (la lista conserva el orden de la API).
@@ -129,3 +132,4 @@ Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`co
 | AC-20 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › teclado: Espacio y Enter, una petición |
 | AC-21 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › el foco se conserva |
 | AC-22 | RF-07 | — | `src/features/tasks/TaskItem.test.tsx` › estado por aria-checked, sin alerta; `src/features/tasks/toggle-task.test.tsx` › AC-22 |
+| AC-23 | RF-07 | updateTask | `src/features/tasks/toggle-task.test.tsx` › AC-23: alterna en la segunda página, en su sitio y con rollback propio |
