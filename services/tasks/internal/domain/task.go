@@ -45,6 +45,9 @@ func (c Changes) empty() bool {
 }
 
 // NewTask crea una tarea sin completar, validando título y descripción.
+//
+// Patrón de diseño: Factory Method — única vía para obtener una Task nueva: normaliza
+// el título y valida antes de construirla, así no existen tareas inválidas.
 func NewTask(title, description string, now time.Time) (Task, error) {
 	title = strings.TrimSpace(title)
 	if err := validate(title, description, true, true); err != nil {

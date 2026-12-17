@@ -11,6 +11,9 @@ const BEARER = /^Bearer (.+)$/
  * Cliente de la API con la base de `VITE_GATEWAY_URL` y el JWT que vive en memoria (`Authorization: Bearer`).
  * Aplica la política de login.md: un `2xx` autenticado reinicia el contador de intentos silenciosos y un
  * `401` con `code: unauthorized` pasa por `handleUnauthorized`.
+ *
+ * Patrón de diseño: Interceptor (middleware del cliente HTTP) — `api.use` engancha la política de sesión a cada
+ * respuesta, sin que ningún llamador tenga que repetirla.
  */
 export function createSessionApi(queryClient: QueryClient): ApiClient {
   const api = createApiClient({ baseUrl: gatewayUrl().origin, getAccessToken })

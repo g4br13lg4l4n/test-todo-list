@@ -11,6 +11,11 @@ import (
 // TaskRepository persiste las tareas de un usuario. Todas las operaciones se
 // acotan a userID; una tarea ajena es indistinguible de una inexistente
 // (domain.ErrTaskNotFound).
+//
+// Patrón de diseño: Repository — presenta la persistencia como una colección de
+// tareas; el núcleo no sabe si detrás hay Firestore o un fake de pruebas.
+// Patrón de diseño: Puertos y adaptadores (hexagonal) — este puerto de salida lo
+// implementa adapters/firestore y lo consume application sin importarlo.
 type TaskRepository interface {
 	// List devuelve las tareas del usuario por createdAt descendente.
 	List(ctx context.Context, userID string) ([]domain.Task, error)

@@ -4,6 +4,12 @@
 // El token es un secreto de corta vida: nunca se registra ni se incluye en mensajes de error, y el error que
 // se propaga es siempre genérico (sin el mensaje ni la causa del origen, que podrían contenerlo).
 
+/**
+ * Contrato de la identidad de servicio hacia Go.
+ *
+ * Patrón de diseño: Strategy — `app.ts` elige la implementación según `GO_SERVICE_AUTH` (ID token de Google con
+ * `cloudrun-iam`, ninguna con `none`) y las pruebas inyectan un proveedor falso; `tasks-client.ts` solo conoce esta interfaz.
+ */
 export interface ServiceTokenProvider {
   /** ID token vigente de la cuenta de servicio, con la audiencia ya fijada por quien lo construye. */
   getIdToken(): Promise<string>
@@ -38,6 +44,10 @@ function expiryOf(token: string): number | undefined {
   }
 }
 
+/**
+ * Patrón de diseño: Proxy de caché con deduplicación de peticiones (single-flight) — se interpone ante `fetchIdToken`: sirve
+ * el token vigente desde memoria y las llamadas concurrentes durante una renovación comparten una sola promesa (`inFlight`).
+ */
 export function createCachedIdTokenProvider({
   fetchIdToken,
   clock = () => new Date(),

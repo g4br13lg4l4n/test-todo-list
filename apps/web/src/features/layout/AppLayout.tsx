@@ -2,7 +2,12 @@ import type { ReactNode } from 'react'
 import { LogoutControl } from './LogoutControl'
 import { UserMenu } from './UserMenu'
 
-/** Layout de las rutas protegidas: header (título, usuario, cerrar sesión) y el contenido debajo. */
+/**
+ * Layout de las rutas protegidas: header (título, usuario, cerrar sesión) y el contenido debajo.
+ *
+ * Patrón de diseño: Composición de componentes — recibe el contenido por `children` en vez de heredar o configurarse,
+ * y compone `UserMenu` y `LogoutControl`.
+ */
 export function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-gray-50">

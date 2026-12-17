@@ -28,6 +28,9 @@ type api struct {
 
 // NewHandler monta las rutas del contrato detrás de la autenticación JWT. El
 // resto de rutas y métodos responden con el esquema Error.
+//
+// Patrón de diseño: Cadena de responsabilidad (middleware) — recoverer, secureHeaders
+// y authenticate se encadenan antes del mux; cada eslabón puede cortar la petición.
 func NewHandler(svc TaskService, verifier TokenVerifier, log *slog.Logger) http.Handler {
 	a := &api{svc: svc, log: log}
 	mux := http.NewServeMux()

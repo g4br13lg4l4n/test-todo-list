@@ -32,6 +32,10 @@ function publish(): void {
   listeners.forEach((listener) => listener())
 }
 
+/**
+ * Patrón de diseño: Observer — la sesión es el sujeto (variable de módulo más `listeners`): `publish` avisa a los
+ * suscriptores solo cuando cambia el `SessionSnapshot`; `use-session.ts` es el observador que lo lleva a React.
+ */
 export function subscribeSession(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
