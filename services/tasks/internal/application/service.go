@@ -35,18 +35,59 @@ func NewService(repo ports.TaskRepository, clock ports.Clock) *Service {
 // persiste y se devuelve sin pérdida.
 func (s *Service) now() time.Time { return s.clock.Now().UTC().Truncate(time.Millisecond) }
 
-func (s *Service) List(ctx context.Context, userID string) ([]domain.Task, error) {
+// ListInput son los parámetros de List. Limit 0 significa "sin indicar" y usa
+// domain.DefaultPageLimit; Cursor vacío pide la primera página.
+type ListInput struct {
+	Limit  int
+	Cursor string
+}
+
+// ListResult es una página: NextCursor va vacío cuando no hay más páginas.
+type ListResult struct {
+	Items      []domain.Task
+	NextCursor string
+}
+
+func fieldError(field, msg string) error {
+	return &domain.ValidationError{Fields: []domain.FieldError{{Field: field, Message: msg}}}
+}
+
+// List devuelve una página de las tareas del usuario. Pide una tarea de más al
+// repositorio solo para saber si existe una página siguiente.
+func (s *Service) List(ctx context.Context, userID string, in ListInput) (ListResult, error) {
 	if userID == "" {
-		return nil, ErrUserRequired
+		return ListResult{}, ErrUserRequired
 	}
-	items, err := s.repo.List(ctx, userID)
+	limit := in.Limit
+	if limit == 0 {
+		limit = domain.DefaultPageLimit
+	}
+	if limit < 1 || limit > domain.MaxPageLimit {
+		return ListResult{}, fieldError("limit", "debe ser un entero entre 1 y 100")
+	}
+	var after *domain.Cursor
+	if in.Cursor != "" {
+		c, err := DecodeCursor(in.Cursor)
+		if err != nil {
+			return ListResult{}, fieldError("cursor", "cursor inválido")
+		}
+		after = &c
+	}
+
+	items, err := s.repo.List(ctx, userID, after, limit+1)
 	if err != nil {
-		return nil, err
+		return ListResult{}, err
 	}
 	if items == nil {
 		items = []domain.Task{}
 	}
-	return items, nil
+	res := ListResult{Items: items}
+	if len(items) > limit {
+		res.Items = items[:limit]
+		last := res.Items[limit-1]
+		res.NextCursor = EncodeCursor(domain.Cursor{CreatedAt: last.CreatedAt, ID: last.ID})
+	}
+	return res, nil
 }
 
 func (s *Service) Create(ctx context.Context, userID string, in CreateInput) (domain.Task, error) {

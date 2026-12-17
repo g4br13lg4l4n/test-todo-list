@@ -22,8 +22,17 @@ export class UpstreamTimeoutError extends Error {
   }
 }
 
+/**
+ * Parámetros de paginación de `listTasks`, ya validados contra gateway.yaml. Se reenvían como texto y sin
+ * interpretarlos: el cursor es opaco para el gateway.
+ */
+export interface ListTasksQuery {
+  limit?: string
+  cursor?: string
+}
+
 export interface TasksClient {
-  listTasks(authorization: string): Promise<UpstreamResult>
+  listTasks(authorization: string, query?: ListTasksQuery): Promise<UpstreamResult>
   createTask(authorization: string, body: unknown): Promise<UpstreamResult>
   updateTask(authorization: string, id: string, body: unknown): Promise<UpstreamResult>
   deleteTask(authorization: string, id: string): Promise<UpstreamResult>
@@ -40,6 +49,15 @@ export interface TasksClientOptions {
    */
   serviceTokens?: ServiceTokenProvider
   logger?: Logger
+}
+
+/** Query hacia Go: solo `limit` y `cursor`, en ese orden y codificados; ningún otro parámetro entra por aquí. */
+function listQuery({ limit, cursor }: ListTasksQuery): string {
+  const pairs = [
+    ...(limit === undefined ? [] : [`limit=${encodeURIComponent(limit)}`]),
+    ...(cursor === undefined ? [] : [`cursor=${encodeURIComponent(cursor)}`]),
+  ]
+  return pairs.length === 0 ? '' : `?${pairs.join('&')}`
 }
 
 /**
@@ -97,7 +115,7 @@ export function createTasksClient({ baseUrl, timeoutMs, validator, serviceTokens
   }
 
   return {
-    listTasks: (authorization) => call('listTasks', 'GET', '/tasks', authorization),
+    listTasks: (authorization, query = {}) => call('listTasks', 'GET', `/tasks${listQuery(query)}`, authorization),
     createTask: (authorization, body) => call('createTask', 'POST', '/tasks', authorization, body),
     updateTask: (authorization, id, body) => call('updateTask', 'PATCH', `/tasks/${encodeURIComponent(id)}`, authorization, body),
     deleteTask: (authorization, id) => call('deleteTask', 'DELETE', `/tasks/${encodeURIComponent(id)}`, authorization),

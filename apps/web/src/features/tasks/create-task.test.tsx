@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contractResponse } from '../../test/msw/contract-handlers'
 import { server } from '../../test/msw/server'
 import { renderApp } from '../../test/render-app'
-import { createTasksBackend, deferred, errorResponse, makeTask, type TasksBackend } from '../../test/tasks-backend'
+import { installIntersectionObserver } from '../../test/intersection-observer'
+import { createTasksBackend, deferred, errorResponse, makeTask, makeTasks, type TasksBackend } from '../../test/tasks-backend'
 import { clearSession, getAccessToken, setAccessToken } from '../auth/session'
 
 vi.mock('../auth/navigation', () => ({ redirectTo: vi.fn() }))
@@ -42,6 +43,23 @@ function holdCreate(backend: TasksBackend, then: () => Response | undefined = ()
   })
   return gate
 }
+
+
+/** 45 tareas en un servicio que pagina (20 por página); se carga la segunda página con el centinela. */
+async function setupPaged() {
+  const backend = createTasksBackend(makeTasks(45))
+  server.use(contractResponse('getMe'), ...backend.handlers)
+  const io = installIntersectionObserver()
+  renderApp({ path: '/' })
+  await screen.findByRole('list', { name: 'Tareas' })
+  io.trigger(true)
+  await screen.findByText('Tarea t40')
+  return { backend, io, user: userEvent.setup() }
+}
+const positionOf = (title: string) =>
+  within(screen.getByRole('list', { name: 'Tareas' }))
+    .getAllByRole('listitem')
+    .findIndex((item) => item.textContent?.includes(title))
 
 const itemsText = () => within(screen.getByRole('list', { name: 'Tareas' })).getAllByRole('listitem')
 
@@ -361,4 +379,48 @@ describe('crear tarea con actualización optimista (task-create.md)', () => {
       expect(JSON.stringify(backend.requests)).not.toMatch(/temp-/)
     })
   })
+  describe('con varias páginas cargadas', () => {
+    it('AC-26: la tarea, optimista y confirmada, entra al principio de lo cargado sin pedir páginas nuevas por ello', async () => {
+      const { backend, user } = await setupPaged()
+      const gate = holdCreate(backend)
+      const listRequests = backend.of('listTasks').length
+
+      await fill(user, 'Recién creada')
+
+      expect(positionOf('Recién creada')).toBe(0)
+      expect(itemsText()).toHaveLength(41)
+      gate.resolve()
+      await waitFor(() => expect(itemsText()[0]).not.toHaveAttribute('aria-busy', 'true'))
+      expect(positionOf('Recién creada')).toBe(0)
+      expect(positionOf('Tarea t01')).toBe(1)
+      // Solo la reconciliación de AC-12 vuelve a pedir las páginas ya cargadas (2), nunca una tercera.
+      await waitFor(() => expect(backend.of('listTasks')).toHaveLength(listRequests + 2))
+      expect(backend.of('listTasks').slice(listRequests).map((request) => request.search.includes('cursor='))).toEqual([false, true])
+    })
+
+    it('AC-27: si una página trae de nuevo la tarea recién creada (mismo id), se muestra una sola vez', async () => {
+      const backend = createTasksBackend(makeTasks(45))
+      server.use(contractResponse('getMe'), ...backend.handlers)
+      const io = installIntersectionObserver()
+      const duplicate = makeTask({ id: 'srv-1', title: 'Recién creada', createdAt: '2026-12-16T11:00:00Z' })
+      // Tras crearla, la reconciliación trae `srv-1` arriba y, por el desplazamiento, otra vez al principio de la segunda página.
+      backend.intercept('listTasks', ({ request, count }) =>
+        request.search.includes('cursor=')
+          ? Response.json({ items: [duplicate, ...makeTasks(2, 'u')] })
+          : Response.json({ items: count > 2 ? [duplicate, ...makeTasks(19)] : makeTasks(20), nextCursor: 'x1' }),
+      )
+      renderApp({ path: '/' })
+      await screen.findByRole('list', { name: 'Tareas' })
+      io.trigger(true)
+      await screen.findByText('Tarea u02')
+      const user = userEvent.setup()
+
+      await fill(user, 'Recién creada')
+
+      await waitFor(() => expect(backend.of('createTask')).toHaveLength(1))
+      await waitFor(() => expect(backend.of('listTasks').length).toBeGreaterThanOrEqual(4))
+      expect(screen.getAllByText('Recién creada')).toHaveLength(1)
+    })
+  })
+
 })

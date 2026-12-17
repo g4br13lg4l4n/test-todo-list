@@ -427,16 +427,39 @@ paths:
     get:
       operationId: listTasks
       tags: [Tasks]
-      summary: Listar las tareas del usuario
+      summary: Listar las tareas del usuario (paginado)
       description: |
-        Devuelve todas las tareas del usuario autenticado (RF-03), de la más
-        reciente a la más antigua por `createdAt`. Una lista vacía responde
-        `200` con `items: []`, no `404`. No hay paginación en la Fase 1. Se
-        delega en `listTasks` de `tasks.yaml`, reenviando el `Authorization`
-        sin interpretarlo.
+        Devuelve una página de las tareas del usuario autenticado (RF-03), de la
+        más reciente a la más antigua por `createdAt` (a igual `createdAt`,
+        desempate estable por `id` descendente). Se delega en `listTasks` de
+        `tasks.yaml`, reenviando el `Authorization` sin interpretarlo.
+
+        **Paginación por cursor.** `limit` fija el tamaño de página (1 a 100,
+        por defecto 20). Si hay más tareas, la respuesta incluye `nextCursor`;
+        para pedir la página siguiente se repite la misma petición añadiendo
+        `cursor=<nextCursor>`. `nextCursor` se **omite** en la última página y
+        esa es la única señal de fin. El cursor es opaco: el SPA lo reenvía tal
+        cual y no lo interpreta ni lo construye. Una petición pública equivale
+        a una página: el gateway no recorre ni agrega páginas.
+
+        **Cambio de comportamiento.** Sin parámetros, la operación devuelve la
+        primera página de 20 tareas y no todas, como hacía antes de esta
+        versión del contrato (la Fase 1 inicial no paginaba). Quien necesite
+        todas las tareas debe seguir `nextCursor` hasta que falte.
+
+        Una lista vacía responde `200` con `items: []` y sin `nextCursor`, no
+        `404`. Un `limit` no entero, repetido o fuera de rango, o un `cursor`
+        vacío, repetido, de formato inválido o manipulado, responde `422`
+        (`validation_failed`) con `details[0].field` igual a `limit` o
+        `cursor`, sin llegar al servicio de tareas. Un parámetro de query
+        desconocido (p. ej. `userId`) responde `400`: el usuario sale solo del
+        JWT.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
-          description: Tareas del usuario, posiblemente vacías.
+          description: Página de tareas del usuario, posiblemente vacía.
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -448,7 +471,7 @@ paths:
                 $ref: '#/components/schemas/TaskList'
               examples:
                 conTareas:
-                  summary: Dos tareas, una completada
+                  summary: Última página (sin `nextCursor`), dos tareas, una completada
                   value:
                     items:
                       - id: 7Hq2mXa9PzRtLw3KbN1c
@@ -463,12 +486,33 @@ paths:
                         completed: false
                         createdAt: '2026-12-15T18:30:00Z'
                         updatedAt: '2026-12-15T18:30:00Z'
+                conSiguientePagina:
+                  summary: Página intermedia con `limit=2`; hay más tareas
+                  value:
+                    items:
+                      - id: 7Hq2mXa9PzRtLw3KbN1c
+                        title: Comprar leche
+                        description: Entera, 2 litros
+                        completed: true
+                        completedAt: '2026-12-16T15:04:05Z'
+                        createdAt: '2026-12-16T09:00:00Z'
+                        updatedAt: '2026-12-16T15:04:05Z'
+                      - id: Zk40sD8vQe1YtN6uOa2f
+                        title: Pagar la luz
+                        completed: false
+                        createdAt: '2026-12-15T18:30:00Z'
+                        updatedAt: '2026-12-15T18:30:00Z'
+                    nextCursor: eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ
                 vacia:
                   summary: Usuario sin tareas
                   value:
                     items: []
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/InvalidQuery'
         '500':
           $ref: '#/components/responses/InternalError'
         '502':
@@ -686,6 +730,36 @@ components:
       example: Bearer
 
   parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: |
+        Tamaño máximo de la página, entero de 1 a 100; por defecto 20. Un valor
+        fuera de rango, no entero o repetido produce `422`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: |
+        Cursor opaco de la página siguiente: el `nextCursor` de la respuesta
+        anterior, sin modificar. Solo codifica una posición del listado
+        (`createdAt` e `id` de la última tarea entregada), nunca el usuario: la
+        consulta siempre se acota al `sub` del JWT. Se omite para pedir la
+        primera página. Un cursor vacío, repetido, mal formado, manipulado o de
+        más de 512 caracteres produce `422`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+        pattern: '^[A-Za-z0-9_-]+$'
+      example: eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ
     TaskId:
       name: id
       in: path
@@ -749,15 +823,23 @@ components:
 
     TaskList:
       type: object
-      description: Respuesta de la lista de tareas.
+      description: Una página de la lista de tareas.
       additionalProperties: false
       required: [items]
       properties:
         items:
           type: array
-          description: Tareas del usuario, de la más reciente a la más antigua.
+          description: Tareas de la página, de la más reciente a la más antigua.
           items:
             $ref: '#/components/schemas/Task'
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: |
+            Cursor opaco para pedir la página siguiente (`cursor` de
+            `listTasks`). Se omite cuando no hay más páginas, incluida la lista
+            vacía. El consumidor lo reenvía tal cual y no lo interpreta.
 
     CreateTaskRequest:
       type: object
@@ -930,9 +1012,10 @@ components:
               son válidos o caducaron.
             - `unauthorized`: JWT ausente o inválido.
             - `task_not_found`: la tarea no existe o es de otro usuario.
-            - `validation_failed`: el cuerpo tiene la forma correcta pero
+            - `validation_failed`: la petición tiene la forma correcta pero
               incumple una regla (título vacío o demasiado largo, cuerpo de
-              actualización sin campos).
+              actualización sin campos, `limit` fuera de rango o `cursor`
+              inválido en la lista).
             - `payload_too_large`: el cuerpo supera 16 KiB.
             - `upstream_unavailable`: el servicio de tareas no está disponible.
             - `upstream_timeout`: el servicio de tareas no respondió a tiempo.
@@ -1080,6 +1163,34 @@ components:
                 details:
                   - field: title
                     message: es obligatorio
+    InvalidQuery:
+      description: |
+        Parámetros de consulta inválidos en `listTasks` (`validation_failed`):
+        `limit` no entero, repetido, menor que 1 o mayor que 100, o `cursor`
+        vacío, repetido, mal formado, manipulado o de más de 512 caracteres.
+        `details[0].field` indica el parámetro (`limit` o `cursor`).
+      headers:
+        X-Content-Type-Options:
+          $ref: '#/components/headers/NoSniff'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            limitFueraDeRango:
+              value:
+                code: validation_failed
+                message: datos inválidos
+                details:
+                  - field: limit
+                    message: debe ser un entero entre 1 y 100
+            cursorInvalido:
+              value:
+                code: validation_failed
+                message: datos inválidos
+                details:
+                  - field: cursor
+                    message: cursor inválido
     UpstreamUnavailable:
       description: |
         El servicio de tareas no está disponible o respondió algo que incumple

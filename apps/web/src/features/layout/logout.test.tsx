@@ -146,7 +146,10 @@ describe('cerrar sesión con confirmación (layout-header.md AC-10..AC-20)', () 
     server.use(http.get(`${CONTRACT_BASE_URL}/tasks`, () => new Promise(() => {})))
     const { queryClient } = renderApp({ path: '/' })
     await screen.findByText('Ada Lovelace')
-    queryClient.setQueryData(['tasks'], [{ id: 'x', title: 'privada', completed: false, createdAt: '2026-12-16T09:00:00Z', updatedAt: '2026-12-16T09:00:00Z' }])
+    queryClient.setQueryData(['tasks'], {
+      pages: [{ items: [{ id: 'x', title: 'privada', completed: false, createdAt: '2026-12-16T09:00:00Z', updatedAt: '2026-12-16T09:00:00Z' }] }],
+      pageParams: [undefined],
+    })
     void queryClient.fetchQuery({
       queryKey: ['en-curso'],
       queryFn: ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('cancelada')))),

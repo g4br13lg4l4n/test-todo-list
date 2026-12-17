@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/g4br13lg4l4n/test-todo-list/services/tasks/internal/application"
 	"github.com/g4br13lg4l4n/test-todo-list/services/tasks/internal/domain"
 )
 
@@ -111,5 +114,40 @@ func toResponse(t domain.Task) taskResponse {
 }
 
 type taskListResponse struct {
-	Items []taskResponse `json:"items"`
+	Items      []taskResponse `json:"items"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+}
+
+// parseListQuery lee limit y cursor de la query. Ausente = valor por defecto
+// (Limit 0 / Cursor vacío); presente pero vacío, repetido o no entero es una
+// regla incumplida (422), igual que un limit fuera de rango, que valida el
+// caso de uso. Cualquier otro parámetro (p. ej. userId) se ignora: el usuario
+// sale solo del JWT.
+func parseListQuery(q url.Values) (application.ListInput, error) {
+	var in application.ListInput
+	if vals, ok := q["limit"]; ok {
+		n, err := strconv.Atoi(onlyOne(vals))
+		if len(vals) != 1 || err != nil || n < 1 || n > domain.MaxPageLimit {
+			return in, fieldViolation("limit", "debe ser un entero entre 1 y 100")
+		}
+		in.Limit = n
+	}
+	if vals, ok := q["cursor"]; ok {
+		if len(vals) != 1 || vals[0] == "" || len(vals[0]) > application.MaxCursorLength {
+			return in, fieldViolation("cursor", "cursor inválido")
+		}
+		in.Cursor = vals[0]
+	}
+	return in, nil
+}
+
+func onlyOne(vals []string) string {
+	if len(vals) == 1 {
+		return vals[0]
+	}
+	return ""
+}
+
+func fieldViolation(field, msg string) error {
+	return &domain.ValidationError{Fields: []domain.FieldError{{Field: field, Message: msg}}}
 }

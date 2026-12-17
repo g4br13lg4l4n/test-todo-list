@@ -167,12 +167,32 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Listar las tareas del usuario
-         * @description Devuelve todas las tareas del usuario autenticado (RF-03), de la más
-         *     reciente a la más antigua por `createdAt`. Una lista vacía responde
-         *     `200` con `items: []`, no `404`. No hay paginación en la Fase 1. Se
-         *     delega en `listTasks` de `tasks.yaml`, reenviando el `Authorization`
-         *     sin interpretarlo.
+         * Listar las tareas del usuario (paginado)
+         * @description Devuelve una página de las tareas del usuario autenticado (RF-03), de la
+         *     más reciente a la más antigua por `createdAt` (a igual `createdAt`,
+         *     desempate estable por `id` descendente). Se delega en `listTasks` de
+         *     `tasks.yaml`, reenviando el `Authorization` sin interpretarlo.
+         *
+         *     **Paginación por cursor.** `limit` fija el tamaño de página (1 a 100,
+         *     por defecto 20). Si hay más tareas, la respuesta incluye `nextCursor`;
+         *     para pedir la página siguiente se repite la misma petición añadiendo
+         *     `cursor=<nextCursor>`. `nextCursor` se **omite** en la última página y
+         *     esa es la única señal de fin. El cursor es opaco: el SPA lo reenvía tal
+         *     cual y no lo interpreta ni lo construye. Una petición pública equivale
+         *     a una página: el gateway no recorre ni agrega páginas.
+         *
+         *     **Cambio de comportamiento.** Sin parámetros, la operación devuelve la
+         *     primera página de 20 tareas y no todas, como hacía antes de esta
+         *     versión del contrato (la Fase 1 inicial no paginaba). Quien necesite
+         *     todas las tareas debe seguir `nextCursor` hasta que falte.
+         *
+         *     Una lista vacía responde `200` con `items: []` y sin `nextCursor`, no
+         *     `404`. Un `limit` no entero, repetido o fuera de rango, o un `cursor`
+         *     vacío, repetido, de formato inválido o manipulado, responde `422`
+         *     (`validation_failed`) con `details[0].field` igual a `limit` o
+         *     `cursor`, sin llegar al servicio de tareas. Un parámetro de query
+         *     desconocido (p. ej. `userId`) responde `400`: el usuario sale solo del
+         *     JWT.
          */
         get: operations["listTasks"];
         put?: never;
@@ -281,10 +301,16 @@ export interface components {
              */
             readonly updatedAt: string;
         };
-        /** @description Respuesta de la lista de tareas. */
+        /** @description Una página de la lista de tareas. */
         TaskList: {
-            /** @description Tareas del usuario, de la más reciente a la más antigua. */
+            /** @description Tareas de la página, de la más reciente a la más antigua. */
             items: components["schemas"]["Task"][];
+            /**
+             * @description Cursor opaco para pedir la página siguiente (`cursor` de
+             *     `listTasks`). Se omite cuando no hay más páginas, incluida la lista
+             *     vacía. El consumidor lo reenvía tal cual y no lo interpreta.
+             */
+            nextCursor?: string;
         };
         /** @description Cuerpo de `createTask`. No admite `userId` ni campos de solo lectura. */
         CreateTaskRequest: {
@@ -386,9 +412,10 @@ export interface components {
              *       son válidos o caducaron.
              *     - `unauthorized`: JWT ausente o inválido.
              *     - `task_not_found`: la tarea no existe o es de otro usuario.
-             *     - `validation_failed`: el cuerpo tiene la forma correcta pero
+             *     - `validation_failed`: la petición tiene la forma correcta pero
              *       incumple una regla (título vacío o demasiado largo, cuerpo de
-             *       actualización sin campos).
+             *       actualización sin campos, `limit` fuera de rango o `cursor`
+             *       inválido en la lista).
              *     - `payload_too_large`: el cuerpo supera 16 KiB.
              *     - `upstream_unavailable`: el servicio de tareas no está disponible.
              *     - `upstream_timeout`: el servicio de tareas no respondió a tiempo.
@@ -497,6 +524,21 @@ export interface components {
             };
         };
         /**
+         * @description Parámetros de consulta inválidos en `listTasks` (`validation_failed`):
+         *     `limit` no entero, repetido, menor que 1 o mayor que 100, o `cursor`
+         *     vacío, repetido, mal formado, manipulado o de más de 512 caracteres.
+         *     `details[0].field` indica el parámetro (`limit` o `cursor`).
+         */
+        InvalidQuery: {
+            headers: {
+                "X-Content-Type-Options": components["headers"]["NoSniff"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description El servicio de tareas no está disponible o respondió algo que incumple
          *     su contrato (`upstream_unavailable`). Las lecturas pueden reintentarse.
          */
@@ -537,6 +579,22 @@ export interface components {
         };
     };
     parameters: {
+        /**
+         * @description Tamaño máximo de la página, entero de 1 a 100; por defecto 20. Un valor
+         *     fuera de rango, no entero o repetido produce `422`.
+         * @example 20
+         */
+        Limit: number;
+        /**
+         * @description Cursor opaco de la página siguiente: el `nextCursor` de la respuesta
+         *     anterior, sin modificar. Solo codifica una posición del listado
+         *     (`createdAt` e `id` de la última tarea entregada), nunca el usuario: la
+         *     consulta siempre se acota al `sub` del JWT. Se omite para pedir la
+         *     primera página. Un cursor vacío, repetido, mal formado, manipulado o de
+         *     más de 512 caracteres produce `422`.
+         * @example eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ
+         */
+        Cursor: string;
         /**
          * @description Identificador de la tarea, el `id` que devolvió `createTask`. Un valor
          *     con otro formato produce `400`.
@@ -742,14 +800,31 @@ export interface operations {
     };
     listTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Tamaño máximo de la página, entero de 1 a 100; por defecto 20. Un valor
+                 *     fuera de rango, no entero o repetido produce `422`.
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+                /**
+                 * @description Cursor opaco de la página siguiente: el `nextCursor` de la respuesta
+                 *     anterior, sin modificar. Solo codifica una posición del listado
+                 *     (`createdAt` e `id` de la última tarea entregada), nunca el usuario: la
+                 *     consulta siempre se acota al `sub` del JWT. Se omite para pedir la
+                 *     primera página. Un cursor vacío, repetido, mal formado, manipulado o de
+                 *     más de 512 caracteres produce `422`.
+                 * @example eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ
+                 */
+                cursor?: components["parameters"]["Cursor"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Tareas del usuario, posiblemente vacías. */
+            /** @description Página de tareas del usuario, posiblemente vacía. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -760,7 +835,9 @@ export interface operations {
                     "application/json": components["schemas"]["TaskList"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            422: components["responses"]["InvalidQuery"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["UpstreamUnavailable"];
             504: components["responses"]["UpstreamTimeout"];

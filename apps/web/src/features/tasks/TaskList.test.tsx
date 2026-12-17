@@ -26,7 +26,7 @@ describe('listado de tareas (tasks-list.md)', () => {
   })
 
   describe('carga y petición', () => {
-    it('AC-01: una sola petición GET /tasks con Bearer, sin parámetros y sin credentials: include', async () => {
+    it('AC-01: una sola petición GET /tasks?limit=20 con Bearer, sin otros parámetros y sin credentials: include', async () => {
       const backend = setup()
       renderApp({ path: '/' })
 
@@ -34,7 +34,7 @@ describe('listado de tareas (tasks-list.md)', () => {
 
       expect(backend.of('listTasks')).toHaveLength(1)
       const [request] = backend.of('listTasks')
-      expect(request).toMatchObject({ method: 'GET', authorization: `Bearer ${JWT}`, search: '' })
+      expect(request).toMatchObject({ method: 'GET', authorization: `Bearer ${JWT}`, search: '?limit=20' })
       expect(request!.credentials).not.toBe('include')
       expect(request!.body).toBeUndefined()
     })

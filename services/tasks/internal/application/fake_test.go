@@ -17,22 +17,57 @@ type fakeRepo struct {
 	next  int
 	tasks map[string]map[string]domain.Task // userID -> id -> task
 	err   error                             // si no es nil, toda operación falla con él
+
+	listCalls int
+	gotLimit  int
+	gotAfter  *domain.Cursor
 }
 
 func newFakeRepo() *fakeRepo { return &fakeRepo{tasks: map[string]map[string]domain.Task{}} }
 
-func (r *fakeRepo) List(_ context.Context, userID string) ([]domain.Task, error) {
+// List respeta el contrato del puerto: orden createdAt desc con desempate por id
+// desc, solo posiciones estrictamente posteriores a after y como mucho limit.
+func (r *fakeRepo) List(_ context.Context, userID string, after *domain.Cursor, limit int) ([]domain.Task, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.listCalls++
+	r.gotLimit, r.gotAfter = limit, after
 	if r.err != nil {
 		return nil, r.err
 	}
-	out := []domain.Task{}
+	all := []domain.Task{}
 	for _, t := range r.tasks[userID] {
+		all = append(all, t)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.After(all[j].CreatedAt)
+		}
+		return all[i].ID > all[j].ID
+	})
+	out := []domain.Task{}
+	for _, t := range all {
+		if after != nil && !(t.CreatedAt.Before(after.CreatedAt) || (t.CreatedAt.Equal(after.CreatedAt) && t.ID < after.ID)) {
+			continue
+		}
+		if len(out) == limit {
+			break
+		}
 		out = append(out, t)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out, nil
+}
+
+// seed inserta tareas con id y createdAt fijos.
+func (r *fakeRepo) seed(userID string, tasks ...domain.Task) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.tasks[userID] == nil {
+		r.tasks[userID] = map[string]domain.Task{}
+	}
+	for _, t := range tasks {
+		r.tasks[userID][t.ID] = t
+	}
 }
 
 func (r *fakeRepo) Create(_ context.Context, userID string, t domain.Task) (domain.Task, error) {

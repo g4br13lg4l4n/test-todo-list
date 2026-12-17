@@ -54,6 +54,90 @@ func TestListTasks(t *testing.T) {
 	})
 }
 
+func TestListTasksPagination(t *testing.T) {
+	const cursor = "eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ"
+
+	t.Run("sin parametros delega el valor por defecto al caso de uso", func(t *testing.T) {
+		svc := &stubService{list: []domain.Task{sampleTask()}}
+		rec := authed(newServer(t, svc), http.MethodGet, "/tasks", "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, application.ListInput{}, svc.gotList)
+	})
+
+	t.Run("reenvia limit y cursor al caso de uso", func(t *testing.T) {
+		svc := &stubService{list: []domain.Task{sampleTask()}}
+		rec := authed(newServer(t, svc), http.MethodGet, "/tasks?limit=5&cursor="+cursor, "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, application.ListInput{Limit: 5, Cursor: cursor}, svc.gotList)
+	})
+
+	t.Run("incluye nextCursor cuando hay mas paginas", func(t *testing.T) {
+		svc := &stubService{list: []domain.Task{sampleTask()}, nextCursor: cursor}
+		rec := authed(newServer(t, svc), http.MethodGet, "/tasks?limit=1", "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		assert.Equal(t, cursor, body["nextCursor"])
+	})
+
+	t.Run("omite nextCursor en la ultima pagina y en la lista vacia", func(t *testing.T) {
+		for _, svc := range []*stubService{{list: []domain.Task{sampleTask()}}, {}} {
+			rec := authed(newServer(t, svc), http.MethodGet, "/tasks", "")
+			require.Equal(t, http.StatusOK, rec.Code)
+			assert.NotContains(t, rec.Body.String(), "nextCursor")
+		}
+	})
+
+	t.Run("userId en la query se ignora: el usuario sale del JWT", func(t *testing.T) {
+		svc := &stubService{}
+		rec := authed(newServer(t, svc), http.MethodGet, "/tasks?userId=otro&limit=3", "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "user-1", svc.gotUser)
+		assert.Equal(t, 3, svc.gotList.Limit)
+	})
+
+	t.Run("limit invalido es 422 validation_failed sin llamar al caso de uso", func(t *testing.T) {
+		for _, q := range []string{"limit=0", "limit=-1", "limit=101", "limit=abc", "limit=1.5", "limit=", "limit=1&limit=2", "limit=%20", "limit=99999999999999999999"} {
+			svc := &stubService{}
+			rec := authed(newServer(t, svc), http.MethodGet, "/tasks?"+q, "")
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, q)
+			e := decodeErr(t, rec.Body.Bytes())
+			assert.Equal(t, "validation_failed", e.Code, q)
+			require.Len(t, e.Details, 1, q)
+			assert.Equal(t, "limit", e.Details[0].Field, q)
+			assert.Zero(t, svc.calls, q)
+		}
+	})
+
+	t.Run("cursor vacio, repetido o demasiado largo es 422", func(t *testing.T) {
+		for _, q := range []string{"cursor=", "cursor=a&cursor=b", "cursor=" + strings.Repeat("A", 513)} {
+			svc := &stubService{}
+			rec := authed(newServer(t, svc), http.MethodGet, "/tasks?"+q, "")
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, q)
+			e := decodeErr(t, rec.Body.Bytes())
+			assert.Equal(t, "validation_failed", e.Code)
+			require.Len(t, e.Details, 1)
+			assert.Equal(t, "cursor", e.Details[0].Field)
+			assert.Zero(t, svc.calls, q)
+		}
+	})
+
+	t.Run("cursor invalido segun el caso de uso es 422 y no filtra detalles", func(t *testing.T) {
+		svc := &stubService{err: vErr("cursor", "cursor inválido")}
+		rec := authed(newServer(t, svc), http.MethodGet, "/tasks?cursor=abc", "")
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		e := decodeErr(t, rec.Body.Bytes())
+		assert.Equal(t, "validation_failed", e.Code)
+		assert.Equal(t, "cursor", e.Details[0].Field)
+	})
+
+	t.Run("fallo del repositorio es 500 generico", func(t *testing.T) {
+		rec := authed(newServer(t, &stubService{err: errors.New("firestore: secreto")}), http.MethodGet, "/tasks?limit=2", "")
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.NotContains(t, rec.Body.String(), "secreto")
+	})
+}
+
 func TestCreateTask(t *testing.T) {
 	t.Run("201 con el recurso completo", func(t *testing.T) {
 		svc := &stubService{task: sampleTask()}

@@ -277,7 +277,11 @@ func scenarios() []scenario {
 	notFound, boom := domain.ErrTaskNotFound, fmt.Errorf("fallo interno")
 	return []scenario{
 		{"listTasks", "con tareas", "GET", "/tasks", "", true, &stubService{list: []domain.Task{completedTask(), sampleTask()}}, 200},
+		{"listTasks", "con página siguiente", "GET", "/tasks?limit=2", "", true,
+			&stubService{list: []domain.Task{completedTask(), sampleTask()}, nextCursor: "eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ"}, 200},
 		{"listTasks", "vacía", "GET", "/tasks", "", true, &stubService{}, 200},
+		{"listTasks", "limit fuera de rango", "GET", "/tasks?limit=0", "", true, &stubService{}, 422},
+		{"listTasks", "cursor inválido", "GET", "/tasks?cursor=abc", "", true, &stubService{err: vErr("cursor", "cursor inválido")}, 422},
 		{"listTasks", "sin token", "GET", "/tasks", "", false, &stubService{}, 401},
 		{"listTasks", "error interno", "GET", "/tasks", "", true, &stubService{err: boom}, 500},
 
@@ -315,7 +319,8 @@ func TestResponsesMatchContract(t *testing.T) {
 			op, ok := ops[sc.opID]
 			require.True(t, ok, "operación %s ausente del contrato", sc.opID)
 			assert.Equal(t, op.method, sc.method)
-			assert.Equal(t, strings.ReplaceAll(op.path, "{id}", "abc"), strings.ReplaceAll(sc.path, "a.b", "abc"))
+			routePath, _, _ := strings.Cut(sc.path, "?")
+			assert.Equal(t, strings.ReplaceAll(op.path, "{id}", "abc"), strings.ReplaceAll(routePath, "a.b", "abc"))
 
 			h := newServer(t, sc.svc)
 			auth := ""
@@ -391,4 +396,41 @@ func TestContractExamplesAreValid(t *testing.T) {
 			assert.Less(t, rec.Code, 300, "%s ejemplo %s: %s", op.id, name, rec.Body.String())
 		}
 	}
+}
+
+// TestListQueryParametersMatchContract deriva los límites de limit y cursor del
+// propio contrato y comprueba que el handler los aplica igual: dentro de rango
+// 200 y fuera de rango 422 validation_failed.
+func TestListQueryParametersMatchContract(t *testing.T) {
+	s := loadSpec(t)
+	var list operation
+	for _, op := range s.operations() {
+		if op.id == "listTasks" {
+			list = op
+		}
+	}
+	params := map[string]node{}
+	for _, p := range list.node["parameters"].([]any) {
+		pn := s.resolve(p.(node))
+		assert.Equal(t, "query", pn["in"])
+		params[pn["name"].(string)] = pn
+	}
+	require.Contains(t, params, "limit")
+	require.Contains(t, params, "cursor")
+
+	limit := s.resolve(params["limit"]["schema"].(node))
+	min, max := limit["minimum"].(int), limit["maximum"].(int)
+	assert.Equal(t, 20, limit["default"])
+
+	status := func(q string) int {
+		return authed(newServer(t, &stubService{}), http.MethodGet, "/tasks?"+q, "").Code
+	}
+	assert.Equal(t, http.StatusOK, status("limit="+strconv.Itoa(min)))
+	assert.Equal(t, http.StatusOK, status("limit="+strconv.Itoa(max)))
+	assert.Equal(t, http.StatusUnprocessableEntity, status("limit="+strconv.Itoa(min-1)))
+	assert.Equal(t, http.StatusUnprocessableEntity, status("limit="+strconv.Itoa(max+1)))
+
+	cursor := s.resolve(params["cursor"]["schema"].(node))
+	maxLen := cursor["maxLength"].(int)
+	assert.Equal(t, http.StatusUnprocessableEntity, status("cursor="+strings.Repeat("A", maxLen+1)))
 }

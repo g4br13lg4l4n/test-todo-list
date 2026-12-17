@@ -82,6 +82,52 @@ describe('reenvío hacia Go', () => {
     }
   })
 
+  it('reenvía limit y cursor sin modificarlos y sin añadir ningún otro parámetro', async () => {
+    const cursor = 'eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ'
+    await client.listTasks(AUTH, { limit: '5', cursor })
+    await client.listTasks(AUTH, { cursor })
+    await client.listTasks(AUTH, { limit: '100' })
+    await client.listTasks(AUTH, {})
+
+    expect(go.requests.map((r) => r.url)).toEqual([
+      `/tasks?limit=5&cursor=${cursor}`,
+      `/tasks?cursor=${cursor}`,
+      '/tasks?limit=100',
+      '/tasks',
+    ])
+    for (const request of go.requests) expect(request.url.toLowerCase()).not.toContain('userid')
+  })
+
+  it('codifica los valores de la query: un cursor hostil no puede añadir parámetros', async () => {
+    await client.listTasks(AUTH, { cursor: 'a b&userId=otro#x', limit: '5&userId=otro' })
+
+    const url = new URL(go.requests[0]!.url, 'http://go.test')
+    expect([...url.searchParams.keys()]).toEqual(['limit', 'cursor'])
+    expect(url.searchParams.get('cursor')).toBe('a b&userId=otro#x')
+    expect(url.searchParams.get('limit')).toBe('5&userId=otro')
+  })
+
+  it('devuelve nextCursor tal como lo da Go, y solo si lo da', async () => {
+    go.reply(() => ({ status: 200, body: { items: [task], nextCursor: 'abc_-123' } }))
+    expect(await client.listTasks(AUTH, { limit: '1' })).toEqual({ status: 200, body: { items: [task], nextCursor: 'abc_-123' } })
+
+    go.reply(() => ({ status: 200, body: { items: [] } }))
+    expect(await client.listTasks(AUTH)).toEqual({ status: 200, body: { items: [] } })
+  })
+
+  it('un 422 de Go en listTasks es una respuesta declarada, no un fallo del upstream', async () => {
+    const body = { code: 'validation_failed', message: 'datos inválidos', details: [{ field: 'cursor', message: 'cursor inválido' }] }
+    go.reply(() => ({ status: 422, body }))
+    expect(await client.listTasks(AUTH, { cursor: 'abc' })).toEqual({ status: 422, body })
+  })
+
+  it('un nextCursor fuera de contrato (vacío, null, de más de 512) es UpstreamUnavailableError', async () => {
+    for (const nextCursor of ['', null, 'a'.repeat(513)]) {
+      go.reply(() => ({ status: 200, body: { items: [], nextCursor } }))
+      await expect(client.listTasks(AUTH)).rejects.toBeInstanceOf(UpstreamUnavailableError)
+    }
+  })
+
   it('codifica el id en la ruta', async () => {
     go.reply(() => ({ status: 404, body: { code: 'task_not_found', message: 'x' } }))
     await client.deleteTask(AUTH, '../admin')

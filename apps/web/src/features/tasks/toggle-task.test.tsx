@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contractResponse } from '../../test/msw/contract-handlers'
 import { server } from '../../test/msw/server'
 import { renderApp } from '../../test/render-app'
-import { createTasksBackend, deferred, errorResponse, makeTask, type TasksBackend } from '../../test/tasks-backend'
+import { installIntersectionObserver } from '../../test/intersection-observer'
+import { createTasksBackend, deferred, errorResponse, makeTask, makeTasks, type TasksBackend } from '../../test/tasks-backend'
 import { clearSession, getAccessToken, setAccessToken } from '../auth/session'
 
 vi.mock('../auth/navigation', () => ({ redirectTo: vi.fn() }))
@@ -27,6 +28,23 @@ async function setup(initial = three()) {
   await screen.findByRole('list', { name: 'Tareas' })
   return { backend, user: userEvent.setup() }
 }
+
+
+/** 45 tareas en un servicio que pagina (20 por página); se carga la segunda página con el centinela. */
+async function setupPaged() {
+  const backend = createTasksBackend(makeTasks(45))
+  server.use(contractResponse('getMe'), ...backend.handlers)
+  const io = installIntersectionObserver()
+  renderApp({ path: '/' })
+  await screen.findByRole('list', { name: 'Tareas' })
+  io.trigger(true)
+  await screen.findByText('Tarea t40')
+  return { backend, io, user: userEvent.setup() }
+}
+const positionOf = (title: string) =>
+  within(screen.getByRole('list', { name: 'Tareas' }))
+    .getAllByRole('listitem')
+    .findIndex((item) => item.textContent?.includes(title))
 
 const itemOf = (title: string) => screen.getByText(title).closest('li')!
 const checkbox = (title: string) => within(itemOf(title)).getByRole('checkbox', { name: title })
@@ -351,4 +369,35 @@ describe('completar y descompletar una tarea (task-toggle.md)', () => {
       expect(checkbox('Alfa')).toHaveAttribute('aria-checked', 'true')
     })
   })
+  describe('con varias páginas cargadas', () => {
+    it('AC-23: alternar una tarea de la segunda página cambia su estado en su sitio, sin moverla ni pedir páginas nuevas por ello', async () => {
+      const { backend, user } = await setupPaged()
+      const listRequests = backend.of('listTasks').length
+      const before = positionOf('Tarea t25')
+
+      await user.click(itemOf('Tarea t25'))
+
+      expect(checkbox('Tarea t25')).toHaveAttribute('aria-checked', 'true')
+      expect(positionOf('Tarea t25')).toBe(before)
+      await waitFor(() => expect(backend.of('updateTask')).toHaveLength(1))
+      expect(backend.of('updateTask')[0]).toMatchObject({ id: 't25', body: { completed: true } })
+      await waitFor(() => expect(backend.of('listTasks')).toHaveLength(listRequests + 2))
+      await waitFor(() => expect(itemOf('Tarea t25')).not.toHaveAttribute('aria-busy'))
+      expect(checkbox('Tarea t25')).toHaveAttribute('aria-checked', 'true')
+      expect(positionOf('Tarea t25')).toBe(before)
+    })
+
+    it('AC-23: un error al alternar revierte solo esa tarea de la segunda página', async () => {
+      const { backend, user } = await setupPaged()
+      backend.intercept('updateTask', () => errorResponse('updateTask', 500))
+      await user.click(itemOf('Tarea t25'))
+
+      await screen.findByRole('alert')
+
+      await waitFor(() => expect(checkbox('Tarea t25')).toHaveAttribute('aria-checked', 'false'))
+      expect(checkbox('Tarea t26')).toHaveAttribute('aria-checked', 'false')
+      expect(checkbox('Tarea t01')).toHaveAttribute('aria-checked', 'false')
+    })
+  })
+
 })

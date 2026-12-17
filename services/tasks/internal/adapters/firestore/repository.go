@@ -76,12 +76,26 @@ func (r *Repository) tasks(userID string) (*firestore.CollectionRef, error) {
 	return r.client.Collection(usersCollection).Doc(userID).Collection(tasksCollection), nil
 }
 
-func (r *Repository) List(ctx context.Context, userID string) ([]domain.Task, error) {
+// List ordena por createdAt desc con desempate por id de documento desc
+// (__name__ desc) y pagina con StartAfter(createdAt, id). Es una consulta de un
+// solo campo más __name__ en la misma dirección: la cubre el índice automático
+// descendente de createdAt, sin índice compuesto.
+func (r *Repository) List(ctx context.Context, userID string, after *domain.Cursor, limit int) ([]domain.Task, error) {
 	col, err := r.tasks(userID)
 	if err != nil {
 		return nil, err
 	}
-	snaps, err := col.OrderBy("createdAt", firestore.Desc).Documents(ctx).GetAll()
+	if limit < 1 {
+		return nil, errors.New("limit debe ser >= 1")
+	}
+	q := col.OrderBy("createdAt", firestore.Desc).OrderBy(firestore.DocumentID, firestore.Desc)
+	if after != nil {
+		if !validSegment(after.ID) {
+			return nil, errors.New("cursor con id inválido para Firestore")
+		}
+		q = q.StartAfter(after.CreatedAt, after.ID)
+	}
+	snaps, err := q.Limit(limit).Documents(ctx).GetAll()
 	if err != nil {
 		return nil, fmt.Errorf("listar tareas: %w", err)
 	}

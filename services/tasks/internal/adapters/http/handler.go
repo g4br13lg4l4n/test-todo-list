@@ -15,7 +15,7 @@ import (
 // TaskService son los casos de uso que necesita el adaptador (los cumple
 // *application.Service).
 type TaskService interface {
-	List(ctx context.Context, userID string) ([]domain.Task, error)
+	List(ctx context.Context, userID string, in application.ListInput) (application.ListResult, error)
 	Create(ctx context.Context, userID string, in application.CreateInput) (domain.Task, error)
 	Update(ctx context.Context, userID, id string, changes domain.Changes) (domain.Task, error)
 	Delete(ctx context.Context, userID, id string) error
@@ -62,13 +62,18 @@ func (a *api) task(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) list(w http.ResponseWriter, r *http.Request) {
-	items, err := a.svc.List(r.Context(), userID(r.Context()))
+	in, err := parseListQuery(r.URL.Query())
 	if err != nil {
 		writeError(w, a.log, r, err)
 		return
 	}
-	out := taskListResponse{Items: make([]taskResponse, 0, len(items))}
-	for _, t := range items {
+	page, err := a.svc.List(r.Context(), userID(r.Context()), in)
+	if err != nil {
+		writeError(w, a.log, r, err)
+		return
+	}
+	out := taskListResponse{Items: make([]taskResponse, 0, len(page.Items)), NextCursor: page.NextCursor}
+	for _, t := range page.Items {
 		out.Items = append(out.Items, toResponse(t))
 	}
 	writeJSON(w, http.StatusOK, out)

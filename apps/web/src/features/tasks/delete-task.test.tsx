@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contractResponse } from '../../test/msw/contract-handlers'
 import { server } from '../../test/msw/server'
 import { renderApp } from '../../test/render-app'
-import { createTasksBackend, deferred, errorResponse, makeTask } from '../../test/tasks-backend'
+import { installIntersectionObserver } from '../../test/intersection-observer'
+import { createTasksBackend, deferred, errorResponse, makeTask, makeTasks } from '../../test/tasks-backend'
 import { clearSession, getAccessToken, setAccessToken } from '../auth/session'
 
 vi.mock('../auth/navigation', () => ({ redirectTo: vi.fn() }))
@@ -22,6 +23,23 @@ async function setup(initial = three()) {
   await screen.findByRole('list', { name: 'Tareas' })
   return { backend, user: userEvent.setup() }
 }
+
+
+/** 45 tareas en un servicio que pagina (20 por página); se carga la segunda página con el centinela. */
+async function setupPaged() {
+  const backend = createTasksBackend(makeTasks(45))
+  server.use(contractResponse('getMe'), ...backend.handlers)
+  const io = installIntersectionObserver()
+  renderApp({ path: '/' })
+  await screen.findByRole('list', { name: 'Tareas' })
+  io.trigger(true)
+  await screen.findByText('Tarea t40')
+  return { backend, io, user: userEvent.setup() }
+}
+const positionOf = (title: string) =>
+  within(screen.getByRole('list', { name: 'Tareas' }))
+    .getAllByRole('listitem')
+    .findIndex((item) => item.textContent?.includes(title))
 
 const deleteButton = (title: string) => screen.getByRole('button', { name: `Eliminar tarea: ${title}` })
 const titles = () => within(screen.getByRole('list', { name: 'Tareas' })).getAllByRole('listitem').map((item) => /Alfa|Beta|Gamma/.exec(item.textContent ?? '')?.[0])
@@ -226,4 +244,59 @@ describe('eliminar tarea (task-edit-delete.md)', () => {
       gate.resolve()
     })
   })
+  describe('con varias páginas cargadas', () => {
+    it('AC-31: eliminar una tarea de la segunda página la quita en su sitio y, si falla, la devuelve a su posición', async () => {
+      const { backend, user } = await setupPaged()
+      backend.intercept('deleteTask', () => errorResponse('deleteTask', 500))
+      const before = positionOf('Tarea t25')
+
+      await confirmDelete(user, 'Tarea t25')
+
+      await screen.findByRole('alert')
+      await waitFor(() => expect(positionOf('Tarea t25')).toBe(before))
+      expect(positionOf('Tarea t26')).toBe(before + 1)
+      expect(within(screen.getByRole('list', { name: 'Tareas' })).getAllByRole('listitem')).toHaveLength(40)
+    })
+
+    it('AC-31: al confirmar el borrado de una tarea de la segunda página desaparece al instante y sin pedir páginas nuevas por ello', async () => {
+      const { backend, user } = await setupPaged()
+      const gate = deferred()
+      backend.intercept('deleteTask', async () => {
+        await gate.promise
+        return undefined
+      })
+      const listRequests = backend.of('listTasks').length
+
+      await confirmDelete(user, 'Tarea t25')
+
+      await waitFor(() => expect(screen.queryByText('Tarea t25')).not.toBeInTheDocument())
+      expect(within(screen.getByRole('list', { name: 'Tareas' })).getAllByRole('listitem')).toHaveLength(39)
+      expect(backend.of('listTasks')).toHaveLength(listRequests)
+      gate.resolve()
+    })
+
+    it('AC-32: eliminar una tarea no invalida el cursor: la página siguiente llega sin duplicados ni huecos', async () => {
+      const backend = createTasksBackend(makeTasks(45))
+      server.use(contractResponse('getMe'), ...backend.handlers)
+      const io = installIntersectionObserver()
+      renderApp({ path: '/' })
+      await screen.findByRole('list', { name: 'Tareas' })
+      const user = userEvent.setup()
+
+      await confirmDelete(user, 'Tarea t05')
+      await waitFor(() => expect(backend.of('deleteTask')).toHaveLength(1))
+      await waitFor(() => expect(backend.of('listTasks')).toHaveLength(2))
+      await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando más tareas' })).not.toBeInTheDocument())
+      io.trigger(true)
+      await screen.findByText('Tarea t40')
+      io.trigger(true)
+      await screen.findByText('Tarea t45')
+
+      const shown = within(screen.getByRole('list', { name: 'Tareas' }))
+        .getAllByRole('listitem')
+        .map((item) => /Tarea t\d{2}/.exec(item.textContent ?? '')?.[0])
+      expect(shown).toEqual(makeTasks(45).filter((task) => task.id !== 't05').map((task) => task.title))
+    })
+  })
+
 })

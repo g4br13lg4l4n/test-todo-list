@@ -40,7 +40,12 @@ export function useDisplayTasks() {
   const tasks = useMemo<DisplayTask[]>(() => {
     const removed = new Set(deleting.map(({ id }) => id))
     const patches = new Map(updating.map(({ id, patch }) => [id, patch]))
-    const confirmed = (query.data ?? []).filter((task) => !removed.has(task.id)).map((task) => fromServer(task, patches.get(task.id)))
+    // Una tarea que aparece en dos páginas (mismo id) se muestra una sola vez, en su primera posición.
+    const seen = new Set<string>()
+    const confirmed = (query.data?.pages ?? [])
+      .flatMap((page) => page.items)
+      .filter((task) => !removed.has(task.id) && !seen.has(task.id) && seen.add(task.id))
+      .map((task) => fromServer(task, patches.get(task.id)))
     // Las creaciones en vuelo van arriba, la más reciente primero (como las ordena el servidor).
     const optimistic = creating
       .map(
