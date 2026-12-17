@@ -274,6 +274,35 @@ test('esquemas de tarea idénticos a tasks.yaml (forma, tipos y límites)', () =
   assert.deepEqual(shape(spec, spec.components.parameters.TaskId), shape(tasksSpec, tasksSpec.components.parameters.TaskId))
 })
 
+test('listTasks pagina por cursor con los mismos parámetros que tasks.yaml y documenta 400/422', () => {
+  const pub = op('listTasks').op
+  const internal = tasksSpec.paths['/tasks'].get
+  const byName = (s, o) => Object.fromEntries((o.parameters ?? []).map((p) => [resolveIn(s, p).name, resolveIn(s, p)]))
+  const pubParams = byName(spec, pub)
+  const internalParams = byName(tasksSpec, internal)
+  assert.deepEqual(Object.keys(pubParams).sort(), ['cursor', 'limit'])
+  for (const name of ['limit', 'cursor']) {
+    assert.equal(pubParams[name].in, 'query')
+    assert.notEqual(pubParams[name].required, true, `${name}: opcional`)
+    assert.deepEqual(shape(spec, pubParams[name].schema), shape(tasksSpec, internalParams[name].schema), `${name} contradice tasks.yaml`)
+  }
+  assert.equal(resolve(pubParams.limit.schema).default, 20)
+  assert.match(pubParams.cursor.description, /opaco/i)
+  assert.match(pub.description, /sin par[aá]metros/i, 'documenta el cambio de comportamiento sin parámetros')
+  assert.doesNotMatch(pub.description, /no hay paginaci[oó]n/i)
+  assert.ok(pub.responses['400'], 'un parámetro de query desconocido (p. ej. userId) es 400')
+  const r422 = resolve(pub.responses['422'])
+  assert.equal(jsonSchema(pub.responses['422']).$ref, '#/components/schemas/Error')
+  assert.match(r422.description, /limit/)
+  assert.match(r422.description, /cursor/)
+  assert.ok(r422.content['application/json'].examples, '422 con ejemplos')
+  const examples = pub.responses['200'].content['application/json'].examples
+  assert.ok(Object.values(examples).some((e) => 'nextCursor' in e.value), 'ejemplo de página con nextCursor')
+  assert.ok(!('nextCursor' in examples.vacia.value), 'la lista vacía no lleva nextCursor')
+  assert.ok(!('nextCursor' in examples.conTareas.value), 'la última página no lleva nextCursor')
+  assert.match(spec.components.schemas.Error.properties.code.description, /validation_failed`[\s\S]*?limit/, 'Error documenta limit/cursor en validation_failed')
+})
+
 test('entradas acotadas: additionalProperties false y límites en strings', () => {
   for (const o of operations()) {
     for (const p of params(o)) {
