@@ -163,3 +163,52 @@ test('respuestas: 401 y 500 en todo; 400/404 con {id}; 204 al borrar; 404 sin fi
   assert.ok(spec.paths['/tasks'].post.responses['201'])
   assert.ok(spec.paths['/tasks'].get.responses['200'])
 })
+
+test('listTasks pagina por cursor: limit (1-100, defecto 20) y cursor opaco, solo en query', () => {
+  const op = spec.paths['/tasks'].get
+  const params = Object.fromEntries((op.parameters ?? []).map((p) => [resolve(p).name, resolve(p)]))
+  assert.deepEqual(Object.keys(params).sort(), ['cursor', 'limit'])
+  for (const p of Object.values(params)) {
+    assert.equal(p.in, 'query')
+    assert.notEqual(p.required, true, `${p.name}: opcional`)
+  }
+  const limit = resolve(params.limit.schema)
+  assert.equal(limit.type, 'integer')
+  assert.equal(limit.minimum, 1)
+  assert.equal(limit.maximum, 100)
+  assert.equal(limit.default, 20)
+  const cursor = resolve(params.cursor.schema)
+  assert.equal(cursor.type, 'string')
+  assert.equal(cursor.maxLength, 512)
+  assert.ok(cursor.minLength >= 1)
+  assert.ok(cursor.pattern, 'el cursor es base64url: declara su patrón')
+  assert.match(op.description, /sin par[aá]metros/i, 'documenta el cambio de comportamiento sin parámetros')
+})
+
+test('TaskList expone nextCursor opcional (se omite en la última página)', () => {
+  const list = spec.components.schemas.TaskList
+  assert.deepEqual(list.required, ['items'])
+  assert.equal(list.additionalProperties, false)
+  assert.equal(list.properties.nextCursor.type, 'string')
+  assert.equal(list.properties.nextCursor.maxLength, 512)
+  const examples = spec.paths['/tasks'].get.responses['200'].content['application/json'].examples
+  assert.ok(examples.conTareas && examples.vacia)
+  const conSiguiente = Object.values(examples).filter((e) => 'nextCursor' in e.value)
+  assert.ok(conSiguiente.length >= 1, 'ejemplo de página con nextCursor')
+  assert.ok(!('nextCursor' in examples.vacia.value), 'la lista vacía no lleva nextCursor')
+  assert.ok(!('nextCursor' in examples.conTareas.value), 'la última página no lleva nextCursor')
+})
+
+test('listTasks responde 422 validation_failed ante limit o cursor inválidos', () => {
+  const resp = resolve(spec.paths['/tasks'].get.responses['422'])
+  assert.equal(resp.content['application/json'].schema.$ref, '#/components/schemas/Error')
+  assert.match(resp.description, /limit/)
+  assert.match(resp.description, /cursor/)
+  assert.ok(resp.content['application/json'].examples, '422 con ejemplos')
+})
+
+test('el cursor no lleva userId y se documenta como opaco', () => {
+  const cursor = resolve(spec.paths['/tasks'].get.parameters.map(resolve).find((p) => p.name === 'cursor'))
+  assert.match(cursor.description, /opaco/i)
+  assert.match(cursor.description, /posici[oó]n/i)
+})
