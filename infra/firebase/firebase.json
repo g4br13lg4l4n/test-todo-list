@@ -1,4 +1,8 @@
 {
+  "firestore": {
+    "rules": "../../scripts-db/firestore.rules",
+    "indexes": "../../scripts-db/firestore.indexes.json"
+  },
   "hosting": {
     "public": "dist",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],

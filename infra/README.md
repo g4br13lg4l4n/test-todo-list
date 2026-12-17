@@ -17,7 +17,8 @@ infra/
     gateway.Dockerfile          Node 24 + pnpm 12.8.1 fijado, solo deps de producción, usuario 10001
     *.Dockerfile.dockerignore   contexto mínimo por imagen (BuildKit lo usa por nombre)
   firebase/
-    firebase.json               cabeceras de seguridad, CSP Report-Only, reescritura SPA, caché
+    firebase.json               cabeceras de seguridad, CSP Report-Only, reescritura SPA, caché;
+                                clave firestore: reglas e índices de scripts-db/ (ver scripts-db/README.md)
     .firebaserc                 PLACEHOLDER del proyecto (sin ID real)
   scripts/
     verify-images.mjs           construye y arranca las imágenes y comprueba usuario, PORT, JWKS y 401
