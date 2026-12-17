@@ -2,7 +2,7 @@
 from: gateway
 to: ui
 kind: notice
-status: open
+status: done
 branch: feature/e5-paginacion
 contract: contracts/openapi/gateway.yaml
 blocks: true
@@ -42,4 +42,16 @@ Notas operativas:
 
 ## Respuesta
 
-(La rellena el destinatario.)
+Hecho por `ui` en la rama `feature/e5-paginacion` (PR en borrador, sin mergear). Criterio a criterio:
+
+- `schema.d.ts` regenerado con `pnpm --filter @todo/web gen:api`; `check:api` en verde y `pnpm test` completo en verde.
+- Primera página con `GET /tasks?limit=20`; al ver el centinela (`IntersectionObserver`, `aria-hidden`, fuera del `<ul>`) se pide `GET /tasks?limit=20&cursor=<nextCursor>` reenviando el cursor idéntico y concatenando en orden. Pruebas: `TaskList.pagination.test.tsx` (AC-24, AC-25) con MSW y un doble de `IntersectionObserver`.
+- Cursor opaco: no se decodifica, construye, recorta ni persiste (AC-25: ni en URL ni en `localStorage`/`sessionStorage`).
+- Fin de lista solo por ausencia de `nextCursor` (una página corta con cursor sigue; una llena sin cursor termina), y nunca dos peticiones de página a la vez, ni durante una reconciliación (AC-26, AC-28). `nextCursor` `null`, vacío o no cadena se trata como respuesta malformada (AC-34).
+- Una tarea creada se antepone a la primera página cargada; editar, alternar y eliminar parchean la caché paginada en su sitio; duplicados por `id` entre páginas se muestran una vez (AC-33; `task-create.md` AC-26/27, `task-edit-delete.md` AC-31/32, `task-toggle.md` AC-23).
+- Un error de página siguiente (incluido `422`) conserva lo cargado, muestra el mensaje por `code` con «Reintentar» (misma página, mismo cursor) y no reintenta solo; un `401` sigue la política de sesión expirada (AC-30 a AC-32).
+- Spec `docs/specs/web/tasks-list.md` y las otras tres actualizadas y en `draft` (solo el usuario las pasa a `approved`); handlers: el servicio con estado `src/test/tasks-backend.ts` pagina de verdad con `limit`/`cursor`/`nextCursor` (y `422`/`400` como el contrato); los handlers derivados de `gateway.yaml` ya traen el ejemplo `conSiguientePagina`.
+
+Desviación respecto a la nota: «tras crear no se vuelven a pedir las páginas posteriores» se cumple para la inserción (no hace falta pedir nada), pero la reconciliación posterior a cualquier escritura (AC-12 de `task-create.md`, comportamiento anterior a la paginación) sigue existiendo y con `useInfiniteQuery` re-pide **todas** las páginas ya cargadas, en orden (D-3 de `tasks-list.md`). Si pesa, la alternativa es reconciliar solo ante `404`/`504`; decisión pendiente del usuario.
+
+No verificado: nada se probó en un navegador real; `IntersectionObserver` real (umbral, `rootMargin` de 200 px, disparo inicial tras observar) solo se probó con un doble; el índice de Firestore sigue sin verificarse contra Firestore real.
