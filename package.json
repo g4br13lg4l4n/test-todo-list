@@ -10,10 +10,11 @@
   "scripts": {
     "lint": "pnpm -r --if-present run lint && pnpm lint:contracts",
     "lint:contracts": "redocly lint",
-    "test": "pnpm -r --if-present run test && pnpm test:contracts && pnpm test:infra",
+    "test": "pnpm -r --if-present run test && pnpm test:contracts && pnpm test:infra && pnpm test:db",
     "test:contracts": "node --test \"scripts/contracts/*.test.mjs\"",
     "test:infra": "node --test \"infra/tests/*.test.mjs\"",
-    "build": "pnpm -r --if-present run build"
+    "build": "pnpm -r --if-present run build",
+    "test:db": "node --test \"scripts-db/tests/*.test.mjs\""
   },
   "devDependencies": {
     "@redocly/cli": "^2.93.0",
