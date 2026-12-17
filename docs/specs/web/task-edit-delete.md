@@ -82,7 +82,7 @@ Propagación, sesión y seguridad (RNF-05)
 
 Paginación (AC-31 y AC-32 añadidos al implementar la paginación de `tasks-list.md`)
 - AC-31: WHEN el usuario edita o elimina una tarea de cualquier página cargada, THE SYSTEM SHALL aplicar el cambio en su sitio (la caché paginada) sin mover tareas entre páginas, sin reordenar y sin pedir páginas nuevas por ello (la reconciliación de AC-21 y AC-24 es aparte); un rollback devuelve la tarea a su posición en su página.
-- AC-32: WHEN se elimina una tarea con `nextCursor` pendiente, THE SYSTEM SHALL seguir pidiendo la página siguiente con el mismo `nextCursor` ya recibido (un cursor es una posición, no una referencia a una tarea) y NOT mostrar duplicados.
+- AC-32: WHEN se elimina una tarea con `nextCursor` pendiente, THE SYSTEM SHALL seguir pidiendo la página siguiente con el `nextCursor` que tenga la caché en ese momento (un cursor es una posición, no una referencia a una tarea: eliminar una tarea no lo invalida) y NOT mostrar duplicados ni huecos.
 
 ## Fuera de alcance
 - Alternar `completed` (`task-toggle.md`); crear (`task-create.md`).
