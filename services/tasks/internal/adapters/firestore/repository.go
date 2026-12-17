@@ -23,6 +23,9 @@ const (
 )
 
 // Repository guarda las tareas de cada usuario en su propia subcolección.
+//
+// Patrón de diseño: Adapter — traduce ports.TaskRepository (domain.Task) al SDK de
+// Firestore y al documento taskDoc, de modo que el SDK no se filtra al núcleo.
 type Repository struct {
 	client *firestore.Client
 }

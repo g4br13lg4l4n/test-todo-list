@@ -22,11 +22,18 @@ type CreateInput struct {
 }
 
 // Service agrupa los casos de uso de tareas.
+//
+// Patrón de diseño: Service Layer (casos de uso) — única entrada a las reglas de
+// negocio: orquesta el dominio y el puerto sin conocer HTTP ni Firestore.
 type Service struct {
 	repo  ports.TaskRepository
 	clock ports.Clock
 }
 
+// NewService construye los casos de uso con sus dependencias ya resueltas.
+//
+// Patrón de diseño: Inyección de dependencias (por constructor) — el repositorio y
+// el reloj llegan como interfaces de ports; las pruebas inyectan un fake y una hora fija.
 func NewService(repo ports.TaskRepository, clock ports.Clock) *Service {
 	return &Service{repo: repo, clock: clock}
 }

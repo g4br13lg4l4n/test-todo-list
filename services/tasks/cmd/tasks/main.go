@@ -1,6 +1,9 @@
 // Command tasks es el punto de entrada del servicio Tasks: compone los
 // adaptadores con los casos de uso (única parte que conoce a todos) y sirve
 // el contrato contracts/openapi/tasks.yaml.
+//
+// Patrón de diseño: Composition Root — único lugar donde se instancian y conectan el
+// verificador JWT, el repositorio Firestore y el servicio; el resto solo recibe interfaces.
 package main
 
 import (

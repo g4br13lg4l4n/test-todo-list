@@ -22,6 +22,9 @@ func userID(ctx context.Context) string {
 }
 
 // authenticate verifica el JWT en cada petición, sin excepciones.
+//
+// Patrón de diseño: Decorator (middleware) — envuelve un http.Handler y le añade la
+// autenticación: corta con 401 o pasa el userId verificado por el contexto.
 func authenticate(v TokenVerifier, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r.Header.Get("Authorization"))
