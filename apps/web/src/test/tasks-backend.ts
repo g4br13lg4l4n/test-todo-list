@@ -48,6 +48,64 @@ export function deferred<T = void>() {
   return { promise, resolve }
 }
 
+/** Cursor opaco del servicio falso: posición (id y índice de la última tarea de la página). Solo el servicio lo interpreta. */
+const encodeCursor = (id: string, index: number) =>
+  btoa(JSON.stringify({ i: id, n: index })).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+
+function decodeCursor(cursor: string): { id: string; index: number } | null {
+  try {
+    const parsed: unknown = JSON.parse(atob(cursor.replaceAll('-', '+').replaceAll('_', '/')))
+    if (typeof parsed === 'object' && parsed !== null && 'i' in parsed && 'n' in parsed && typeof parsed.i === 'string' && typeof parsed.n === 'number') {
+      return { id: parsed.i, index: parsed.n }
+    }
+  } catch {
+    // cursor manipulado: se trata como inválido
+  }
+  return null
+}
+
+export const DEFAULT_PAGE_SIZE = 20
+
+/**
+ * `GET /tasks` paginado como el contrato: `limit` (1 a 100, 20 por defecto), `cursor` opaco, `nextCursor` solo si hay más,
+ * `422` por `limit`/`cursor` inválido y `400` por parámetros desconocidos. Un cursor es una posición: si la tarea del cursor
+ * ya no existe, se sigue desde donde estaba.
+ */
+function listPage(items: Task[], search: URLSearchParams): Response {
+  const unknown = [...search.keys()].find((key) => key !== 'limit' && key !== 'cursor')
+  if (unknown) return errorResponse('listTasks', 400)
+  const limits = search.getAll('limit')
+  const cursors = search.getAll('cursor')
+  const limit = limits.length === 0 ? DEFAULT_PAGE_SIZE : Number(limits[0])
+  if (limits.length > 1 || (limits.length === 1 && (!/^\d+$/.test(limits[0]!) || limit < 1 || limit > 100))) {
+    return errorResponse('listTasks', 422, { details: [{ field: 'limit', message: 'inválido' }] })
+  }
+  let start = 0
+  if (cursors.length > 1 || (cursors.length === 1 && !cursors[0])) {
+    return errorResponse('listTasks', 422, { details: [{ field: 'cursor', message: 'inválido' }] })
+  }
+  if (cursors.length === 1) {
+    const position = decodeCursor(cursors[0]!)
+    if (!position) return errorResponse('listTasks', 422, { details: [{ field: 'cursor', message: 'inválido' }] })
+    const found = items.findIndex((item) => item.id === position.id)
+    start = found === -1 ? position.index : found + 1
+  }
+  const page = items.slice(start, start + limit)
+  const last = page.at(-1)
+  const hasMore = last !== undefined && start + limit < items.length
+  return HttpResponse.json({ items: page, ...(hasMore ? { nextCursor: encodeCursor(last.id, start + page.length) } : {}) })
+}
+
+/** `n` tareas `t01`, `t02`… con `createdAt` descendente (la más reciente primero), como las ordena el servidor. */
+export const makeTasks = (count: number, prefix = 't'): Task[] =>
+  Array.from({ length: count }, (_, index) =>
+    makeTask({
+      id: `${prefix}${String(index + 1).padStart(2, '0')}`,
+      title: `Tarea ${prefix}${String(index + 1).padStart(2, '0')}`,
+      createdAt: new Date(Date.UTC(2026, 11, 16, 12, 0, 0) - index * 60_000).toISOString(),
+    }),
+  )
+
 /**
  * Servicio de tareas simulado y con estado, montado sobre las rutas del contrato (`gateway.yaml`).
  * Guarda las peticiones recibidas y deja a cada test sustituir la respuesta de una operación.
@@ -82,7 +140,7 @@ export function createTasksBackend(initial: Task[] = []) {
   }
 
   const handlers = [
-    contractRoute('listTasks', ({ request }) => handle('listTasks', request, undefined, () => HttpResponse.json({ items }))),
+    contractRoute('listTasks', ({ request }) => handle('listTasks', request, undefined, () => listPage(items, new URL(request.url).searchParams))),
     contractRoute('createTask', ({ request }) =>
       handle('createTask', request, undefined, (body) => {
         const { title, description } = body as { title: string; description?: string }

@@ -45,7 +45,7 @@ describe('política ante 401 (login.md AC-22..AC-24, AC-26, AC-27, AC-29)', () =
     it('AC-22: descarta el JWT, cancela las consultas en curso y vacía la caché', () => {
       const queryClient = new QueryClient()
       const cancel = vi.spyOn(queryClient, 'cancelQueries')
-      queryClient.setQueryData(['tasks'], { items: [{ id: 't1' }] })
+      queryClient.setQueryData(['tasks'], { pages: [{ items: [{ id: 't1' }] }], pageParams: [undefined] })
       setAccessToken(JWT, 900)
 
       handleUnauthorized(queryClient, JWT)

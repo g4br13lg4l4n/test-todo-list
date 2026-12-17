@@ -3,7 +3,7 @@ import { ApiRequestError } from '../../api/errors'
 import { useApi } from '../auth/api-context'
 import { isTaskField, type TaskField } from './messages'
 import { useNotice } from './notice'
-import { CREATE_KEY, DELETE_KEY, TASKS_KEY, TaskApiError, UPDATE_KEY, toTaskApiError } from './tasks-api'
+import { CREATE_KEY, DELETE_KEY, TASKS_KEY, TaskApiError, UPDATE_KEY, toTaskApiError, type TasksData } from './tasks-api'
 import type { CreateVars, DeleteVars, Task, UpdateVars } from './types'
 
 const codeOf = (error: unknown) => (error instanceof ApiRequestError ? error.code : undefined)
@@ -17,11 +17,25 @@ export function fieldErrorsOf(error: unknown): TaskField[] | null {
   return error.fields.every(isTaskField) ? [...new Set(error.fields as TaskField[])] : null
 }
 
+/** Reconcilia con el servidor: re-pide todas las páginas ya cargadas, en orden (tasks-list.md AC-39). */
 const refresh = (queryClient: QueryClient) => void queryClient.invalidateQueries({ queryKey: TASKS_KEY })
 
-/** Cambia la caché de la lista solo si ya estaba cargada (tras un logout la caché está vacía y no se repuebla). */
+/**
+ * Cambia las tareas de cada página cargada, en su sitio (ninguna cambia de página). Solo si la caché ya estaba cargada
+ * (tras un logout la caché está vacía y no se repuebla). Los cursores no se tocan: son posiciones, no referencias a tareas.
+ */
 const patchList = (queryClient: QueryClient, change: (items: Task[]) => Task[]) =>
-  queryClient.setQueryData<Task[]>(TASKS_KEY, (old) => (old ? change(old) : old))
+  queryClient.setQueryData<TasksData>(TASKS_KEY, (old) =>
+    old ? { ...old, pages: old.pages.map((page) => ({ ...page, items: change(page.items) })) } : old,
+  )
+
+/** Una tarea creada entra al principio de lo cargado (es la más reciente), salvo que ya esté en alguna página. */
+const prependToFirstPage = (queryClient: QueryClient, created: Task) =>
+  queryClient.setQueryData<TasksData>(TASKS_KEY, (old) => {
+    const [first, ...rest] = old?.pages ?? []
+    if (!old || !first || old.pages.some((page) => page.items.some((item) => item.id === created.id))) return old
+    return { ...old, pages: [{ ...first, items: [created, ...first.items] }, ...rest] }
+  })
 
 const removeFromList = (queryClient: QueryClient, id: string) => patchList(queryClient, (items) => items.filter((item) => item.id !== id))
 
@@ -45,7 +59,7 @@ export function useCreateTask({ onCreated, onRejected }: CreateCallbacks) {
       return data
     },
     onSuccess: (created) => {
-      patchList(queryClient, (items) => (items.some((item) => item.id === created.id) ? items : [created, ...items]))
+      prependToFirstPage(queryClient, created)
       onCreated()
     },
     onError: (error, vars) => {

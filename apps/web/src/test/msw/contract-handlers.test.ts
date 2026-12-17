@@ -39,6 +39,15 @@ describe('handlers de MSW derivados de gateway.yaml', () => {
     expect(await response.json()).toEqual({ items: [] })
   })
 
+  it('GET /tasks usa el ejemplo `conSiguientePagina` con su nextCursor cuando se pide por nombre', async () => {
+    server.use(contractResponse('listTasks', { example: 'conSiguientePagina' }))
+
+    const body = (await (await fetch(`${CONTRACT_BASE_URL}/tasks?limit=2`)).json()) as { items: unknown[]; nextCursor?: string }
+
+    expect(body.items).toHaveLength(2)
+    expect(body.nextCursor).toMatch(/^[A-Za-z0-9_-]{1,512}$/)
+  })
+
   it('permite simular un error documentado: GET /me 401 con el formato Error', async () => {
     server.use(contractResponse('getMe', { status: 401 }))
 

@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contractResponse } from '../../test/msw/contract-handlers'
 import { server } from '../../test/msw/server'
 import { renderApp } from '../../test/render-app'
-import { createTasksBackend, deferred, errorResponse, makeTask, type TasksBackend } from '../../test/tasks-backend'
+import { installIntersectionObserver } from '../../test/intersection-observer'
+import { createTasksBackend, deferred, errorResponse, makeTask, makeTasks, type TasksBackend } from '../../test/tasks-backend'
 import { clearSession, getAccessToken, setAccessToken } from '../auth/session'
 
 vi.mock('../auth/navigation', () => ({ redirectTo: vi.fn() }))
@@ -23,6 +24,23 @@ async function setup(initial = [makeTask({ id: 'a', title: 'Comprar leche', desc
   await screen.findByRole('list', { name: 'Tareas' })
   return { backend, user: userEvent.setup() }
 }
+
+
+/** 45 tareas en un servicio que pagina (20 por página); se carga la segunda página con el centinela. */
+async function setupPaged() {
+  const backend = createTasksBackend(makeTasks(45))
+  server.use(contractResponse('getMe'), ...backend.handlers)
+  const io = installIntersectionObserver()
+  renderApp({ path: '/' })
+  await screen.findByRole('list', { name: 'Tareas' })
+  io.trigger(true)
+  await screen.findByText('Tarea t40')
+  return { backend, io, user: userEvent.setup() }
+}
+const positionOf = (title: string) =>
+  within(screen.getByRole('list', { name: 'Tareas' }))
+    .getAllByRole('listitem')
+    .findIndex((item) => item.textContent?.includes(title))
 
 const itemOf = (title: string) => screen.getByText(title).closest('li')!
 const editButton = (title: string) => within(itemOf(title)).getByRole('button', { name: `Editar tarea: ${title}` })
@@ -337,4 +355,43 @@ describe('editar tarea (task-edit-delete.md)', () => {
       expect(screen.queryByText(GENERIC)).not.toBeInTheDocument()
     })
   })
+  describe('con varias páginas cargadas', () => {
+    it('AC-31: editar una tarea de la segunda página la cambia en su sitio, sin moverla ni pedir páginas nuevas por ello', async () => {
+      const { backend, user } = await setupPaged()
+      const listRequests = backend.of('listTasks').length
+      const before = positionOf('Tarea t25')
+      await user.click(editButton('Tarea t25'))
+      await user.clear(editing().title)
+      await user.type(editing().title, 'Editada en página dos')
+
+      await user.click(editing().save)
+
+      expect(positionOf('Editada en página dos')).toBe(before)
+      await waitFor(() => expect(backend.of('updateTask')).toHaveLength(1))
+      expect(backend.of('updateTask')[0]).toMatchObject({ id: 't25', body: { title: 'Editada en página dos' } })
+      await waitFor(() => expect(backend.of('listTasks')).toHaveLength(listRequests + 2))
+      await waitFor(() => expect(screen.getByText('Editada en página dos').closest('li')).not.toHaveAttribute('aria-busy'))
+      expect(positionOf('Editada en página dos')).toBe(before)
+      expect(screen.queryByText('Tarea t25')).not.toBeInTheDocument()
+    })
+
+    it('AC-31: un error al editar revierte solo esa tarea de la segunda página', async () => {
+      const { backend, user } = await setupPaged()
+      backend.intercept('updateTask', () => errorResponse('updateTask', 500))
+      const before = positionOf('Tarea t25')
+      await user.click(editButton('Tarea t25'))
+      await user.clear(editing().title)
+      await user.type(editing().title, 'Fallida')
+      await user.click(editing().save)
+
+      await screen.findByText(GENERIC)
+      expect(editing().title).toHaveValue('Fallida')
+      await user.click(editing().cancel)
+
+      expect(within(screen.getByRole('list', { name: 'Tareas' })).getAllByRole('listitem')).toHaveLength(40)
+      expect(positionOf('Tarea t25')).toBe(before)
+      expect(positionOf('Tarea t26')).toBe(before + 1)
+    })
+  })
+
 })

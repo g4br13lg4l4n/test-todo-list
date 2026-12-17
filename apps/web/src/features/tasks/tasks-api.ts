@@ -1,7 +1,19 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query'
 import { ApiRequestError, errorCode } from '../../api/errors'
 import { useApi } from '../auth/api-context'
 import type { Task } from './types'
+
+/** Tamaño de página que pide la UI (el valor por defecto del contrato; el máximo es 100). */
+export const PAGE_SIZE = 20
+
+/** Una página de `GET /tasks`: sin `nextCursor` es la última. */
+export interface TasksPage {
+  items: Task[]
+  nextCursor?: string
+}
+
+/** Forma de la caché de la lista: una entrada por página; el parámetro de cada una es el cursor de la anterior. */
+export type TasksData = InfiniteData<TasksPage, string | undefined>
 
 export const TASKS_KEY = ['tasks'] as const
 export const CREATE_KEY = ['tasks', 'create'] as const
@@ -33,16 +45,26 @@ export const toTaskApiError = (status: number, body: unknown): TaskApiError =>
 const isTaskLike = (item: unknown): item is Task =>
   typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string' && 'title' in item && typeof item.title === 'string'
 
-/** `GET /tasks` (RF-03). Un cuerpo `200` cuyos `items` no son un arreglo es un error: no se pintan tareas parciales. */
+/**
+ * `GET /tasks` paginado (RF-03). Un cuerpo `200` cuyos `items` no son un arreglo, o con un `nextCursor` que no es una
+ * cadena no vacía, es un error: no se pintan tareas parciales. El cursor es opaco: se reenvía tal cual.
+ */
 export function useTasksQuery() {
   const api = useApi()
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: TASKS_KEY,
-    queryFn: async ({ signal }): Promise<Task[]> => {
-      const { data, error, response } = await api.GET('/tasks', { signal })
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ signal, pageParam }): Promise<TasksPage> => {
+      const { data, error, response } = await api.GET('/tasks', {
+        signal,
+        params: { query: { limit: PAGE_SIZE, ...(pageParam === undefined ? {} : { cursor: pageParam }) } },
+      })
       if (!data) throw new ApiRequestError(response.status, errorCode(error))
       if (!Array.isArray(data.items) || !data.items.every(isTaskLike)) throw new ApiRequestError(response.status, undefined)
-      return data.items
+      const { nextCursor } = data
+      if (nextCursor !== undefined && (typeof nextCursor !== 'string' || nextCursor === '')) throw new ApiRequestError(response.status, undefined)
+      return { items: data.items, ...(nextCursor === undefined ? {} : { nextCursor }) }
     },
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
   })
 }
