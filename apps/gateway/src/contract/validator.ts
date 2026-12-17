@@ -7,6 +7,10 @@ const addFormats = addFormatsModule as unknown as typeof addFormatsModule.defaul
 
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'patch'] as const
 const LENGTH_KEYWORDS = new Set(['minLength', 'maxLength'])
+/** Errores de forma de la query: un parámetro que el contrato no declara (o falta uno obligatorio). */
+const QUERY_SHAPE_KEYWORDS = new Set(['additionalProperties', 'required'])
+/** Los parámetros de query llegan como texto; solo un entero decimal canónico se interpreta como número. */
+const CANONICAL_INTEGER = /^(0|[1-9]\d*)$/
 
 export interface RequestViolation {
   code: 'invalid_request' | 'validation_failed'
@@ -63,6 +67,14 @@ function lengthMessage(error: ErrorObject): string {
   const limit = Number((error.params as { limit?: number }).limit)
   if (error.keyword === 'minLength') return limit <= 1 ? 'es obligatorio' : `debe tener al menos ${limit} caracteres`
   return `no puede superar ${limit} caracteres`
+}
+
+function queryMessage(name: string, schema: JsonObject | undefined): string {
+  if (schema?.type === 'integer') {
+    const { minimum, maximum } = schema
+    return typeof minimum === 'number' && typeof maximum === 'number' ? `debe ser un entero entre ${minimum} y ${maximum}` : 'debe ser un entero'
+  }
+  return `${safeName(name)} inválido`
 }
 
 function shapeMessage(error: ErrorObject): string {
@@ -139,6 +151,17 @@ export class ContractValidator {
     }
     const validatePath = objectSchema('path', false)
     const validateQuery = objectSchema('query', lenientQuery)
+    const queryParameters = new Map(parameters.filter((p) => p.in === 'query').map((p) => [String(p.name), this.resolve(p.schema)]))
+    const integerQuery = [...queryParameters].filter(([, schema]) => schema.type === 'integer').map(([name]) => name)
+    /** La query de Express trae solo texto: se convierte a número (sin tocar el original) lo que el contrato declara entero. */
+    const coerceQuery = (query: Record<string, unknown>): Record<string, unknown> => {
+      const coerced = { ...query }
+      for (const name of integerQuery) {
+        const value = coerced[name]
+        if (typeof value === 'string' && CANONICAL_INTEGER.test(value)) coerced[name] = Number(value)
+      }
+      return coerced
+    }
 
     const bodySchema = asObject(asObject(asObject(this.resolve(operation.requestBody).content)['application/json']).schema)
     const hasBody = Object.keys(bodySchema).length > 0
@@ -166,12 +189,29 @@ export class ContractValidator {
       }
     }
 
+    /**
+     * Query: un parámetro no declarado es `invalid_request`. Si la operación declara 422, un parámetro declarado con valor
+     * inválido (tipo, rango, longitud o patrón, también repetido) es `validation_failed` con `details` por parámetro.
+     * Los mensajes no repiten el valor recibido.
+     */
+    const queryFailure = (errors: ErrorObject[] | null | undefined): RequestViolation => {
+      const list = errors ?? []
+      const shapeError = list.find((error) => QUERY_SHAPE_KEYWORDS.has(error.keyword))
+      if (shapeError || !declares422) return { code: 'invalid_request', message: shapeMessage((shapeError ?? list[0]) as ErrorObject) }
+      const details = new Map<string, string>()
+      for (const error of list) {
+        const field = fieldOf(error)
+        if (!details.has(field)) details.set(field, queryMessage(field, queryParameters.get(field)))
+      }
+      return { code: 'validation_failed', message: 'datos inválidos', details: [...details].map(([field, message]) => ({ field, message })) }
+    }
+
     return {
       operationId,
       isDeclared: (status) => responseValidators.has(String(status)),
       validateRequest: ({ params = {}, query = {}, body }) => {
         if (!validatePath(params)) return { code: 'invalid_request', message: shapeMessage(validatePath.errors?.[0] as ErrorObject) }
-        if (!validateQuery(query)) return { code: 'invalid_request', message: shapeMessage(validateQuery.errors?.[0] as ErrorObject) }
+        if (!validateQuery(coerceQuery(query))) return queryFailure(validateQuery.errors)
         if (!validateBody) return undefined
         if (body === undefined) {
           return bodyRequired ? { code: 'invalid_request', message: 'falta el cuerpo de la petición' } : undefined

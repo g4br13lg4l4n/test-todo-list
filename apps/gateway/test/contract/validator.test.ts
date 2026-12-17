@@ -112,9 +112,68 @@ describe('validación de peticiones: dos niveles como Go', () => {
     expect(request('googleLoginCallback', { query: { state: 'a b' } })).toMatchObject({ code: 'invalid_request' })
   })
 
-  it('los endpoints de tareas rechazan cualquier query (p. ej. userId)', () => {
+  it('los endpoints de tareas rechazan toda query no declarada (p. ej. userId)', () => {
     expect(request('listTasks', { query: { userId: 'otro' } })).toMatchObject({ code: 'invalid_request' })
+    expect(request('listTasks', { query: { limit: '5', extra: 'x' } })).toMatchObject({ code: 'invalid_request' })
+    expect(request('listTasks', { query: { limit: '0', userId: 'otro' } })).toMatchObject({ code: 'invalid_request' })
     expect(request('listTasks', { query: {} })).toBeUndefined()
+    expect(request('createTask', { query: { limit: '5' }, body: { title: 'x' } })).toMatchObject({ code: 'invalid_request' })
+  })
+
+  describe('listTasks: limit y cursor (paginación)', () => {
+    const cursor512 = 'a'.repeat(512)
+
+    it('acepta limit como texto entero de 1 a 100 y un cursor base64url', () => {
+      for (const limit of ['1', '20', '99', '100']) expect(request('listTasks', { query: { limit } })).toBeUndefined()
+      for (const cursor of ['eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ', 'a', 'A_-0', cursor512]) {
+        expect(request('listTasks', { query: { cursor } })).toBeUndefined()
+      }
+      expect(request('listTasks', { query: { limit: '5', cursor: 'abc' } })).toBeUndefined()
+    })
+
+    it.each(['0', '101', '-1', '1.5', 'abc', '', ' 5', '5 ', '01', '+5', '1e2', '0x10', '99999999999999999999'])(
+      'limit=%j es 422 validation_failed con details[0].field = limit',
+      (limit) => {
+        expect(request('listTasks', { query: { limit } })).toEqual({
+          code: 'validation_failed',
+          message: 'datos inválidos',
+          details: [{ field: 'limit', message: 'debe ser un entero entre 1 y 100' }],
+        })
+      },
+    )
+
+    it('limit repetido o con forma de arreglo/objeto es 422 en limit', () => {
+      for (const limit of [['1', '2'], ['5'], { a: '1' }]) {
+        expect(request('listTasks', { query: { limit } })).toMatchObject({ code: 'validation_failed', details: [{ field: 'limit' }] })
+      }
+    })
+
+    it.each([
+      ['vacío', ''],
+      ['de 513 caracteres', 'a'.repeat(513)],
+      ['con espacio', 'ab cd'],
+      ['con +', 'ab+cd'],
+      ['con /', 'ab/cd'],
+      ['con relleno =', 'abcd=='],
+      ['con punto', 'ab.cd'],
+      ['con acento', 'abcé'],
+      ['repetido', ['abc', 'def']],
+    ])('cursor %s es 422 validation_failed con details[0].field = cursor', (_name, cursor) => {
+      const violation = request('listTasks', { query: { cursor } })
+      expect(violation).toMatchObject({ code: 'validation_failed', message: 'datos inválidos', details: [{ field: 'cursor' }] })
+    })
+
+    it('los mensajes de error nunca repiten el valor recibido', () => {
+      const violation = request('listTasks', { query: { cursor: 'x'.repeat(600) + '!', limit: 'SECRETO' } })
+      expect(JSON.stringify(violation)).not.toContain('SECRETO')
+      expect(JSON.stringify(violation)).not.toContain('xxxxx')
+    })
+
+    it('si fallan los dos, informa cada parámetro una vez', () => {
+      const violation = request('listTasks', { query: { limit: '0', cursor: '' } })
+      expect(violation).toMatchObject({ code: 'validation_failed' })
+      expect(violation?.details?.map((d) => d.field).sort()).toEqual(['cursor', 'limit'])
+    })
   })
 
   it('exchangeToken: 400 invalid_request ante forma o límites incorrectos (no declara 422)', () => {

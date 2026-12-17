@@ -39,7 +39,9 @@ export function tasksRoutes({ validator, logger, tasks }: RouteContext): Router 
   }
 
   router.get('/tasks', contract(validator, 'listTasks', logger), async (req, res) => {
-    reply(res, await tasks.listTasks(authorizationOf(req.get('authorization'))))
+    // El contrato ya validó la query (solo limit y cursor, una vez cada uno, como texto): se reenvía sin interpretarla.
+    const { limit, cursor } = req.query as { limit?: string; cursor?: string }
+    reply(res, await tasks.listTasks(authorizationOf(req.get('authorization')), { ...(limit === undefined ? {} : { limit }), ...(cursor === undefined ? {} : { cursor }) }))
   })
 
   router.post('/tasks', contract(validator, 'createTask', logger), async (req, res) => {

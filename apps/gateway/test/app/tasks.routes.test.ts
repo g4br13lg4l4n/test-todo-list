@@ -180,6 +180,154 @@ describe('validación de entradas contra gateway.yaml (rechaza, no limpia)', () 
   })
 })
 
+describe('paginación de GET /tasks (limit y cursor)', () => {
+  const CURSOR = 'eyJjIjoxNzk3MzU5NDAwMDAwMDAwLCJpIjoiWms0MHNEOHZRZTFZdE42dU9hMmYifQ'
+  const goQuery = (index = 0) => new URL(t.go.requests[index]!.url, 'http://go.test').searchParams
+
+  it('sin parámetros llama a Go sin query: el valor por defecto (20) lo aplica Go', async () => {
+    const res = await request(t.app).get('/tasks').set('Authorization', auth)
+
+    expect(res.status).toBe(200)
+    expect(t.go.requests).toHaveLength(1)
+    expect(t.go.requests[0]!.url).toBe('/tasks')
+  })
+
+  it('reenvía limit y cursor tal cual a Go y nada más (ni userId ni parámetros desconocidos)', async () => {
+    const res = await request(t.app).get('/tasks').query({ limit: '5', cursor: CURSOR }).set('Authorization', auth)
+
+    expect(res.status).toBe(200)
+    expect(t.go.requests).toHaveLength(1)
+    expect(t.go.requests[0]!.url).toBe(`/tasks?limit=5&cursor=${CURSOR}`)
+    expect([...goQuery().keys()]).toEqual(['limit', 'cursor'])
+    expect(t.go.requests[0]!.url.toLowerCase()).not.toContain('userid')
+  })
+
+  it('no interpreta el cursor: uno con forma válida pero arbitrario llega intacto, incluso si no es base64 canónico', async () => {
+    for (const cursor of ['a', 'AAAA', 'no-es-json-ni-base64-canonico_', 'x'.repeat(512)]) {
+      t.go.requests.length = 0
+      const res = await request(t.app).get('/tasks').query({ cursor }).set('Authorization', auth)
+      expect(res.status).toBe(200)
+      expect(goQuery().get('cursor')).toBe(cursor)
+    }
+  })
+
+  it('acepta los extremos limit=1 y limit=100', async () => {
+    await request(t.app).get('/tasks?limit=1').set('Authorization', auth).expect(200)
+    await request(t.app).get('/tasks?limit=100').set('Authorization', auth).expect(200)
+    expect(t.go.requests.map((r) => r.url)).toEqual(['/tasks?limit=1', '/tasks?limit=100'])
+  })
+
+  it('devuelve nextCursor tal como lo da Go y lo omite cuando Go no lo envía', async () => {
+    t.go.reply(() => ({ status: 200, body: { items: [task], nextCursor: CURSOR } }))
+    const withNext = await request(t.app).get('/tasks').query({ limit: '1' }).set('Authorization', auth)
+    t.go.reply(() => ({ status: 200, body: { items: [task] } }))
+    const last = await request(t.app).get('/tasks').query({ cursor: CURSOR }).set('Authorization', auth)
+    t.go.reply(() => ({ status: 200, body: { items: [] } }))
+    const empty = await request(t.app).get('/tasks').set('Authorization', auth)
+
+    expect(withNext.status).toBe(200)
+    expect(withNext.body).toEqual({ items: [task], nextCursor: CURSOR })
+    expect(last.body).toEqual({ items: [task] })
+    expect('nextCursor' in last.body).toBe(false)
+    expect(empty.body).toEqual({ items: [] })
+    expect('nextCursor' in empty.body).toBe(false)
+    for (const res of [withNext, last, empty]) expect(res.headers['cache-control']).toBe('no-store')
+  })
+
+  it('una petición pública es una página: Go recibe exactamente una llamada', async () => {
+    t.go.reply(() => ({ status: 200, body: { items: [task], nextCursor: CURSOR } }))
+    await request(t.app).get('/tasks').set('Authorization', auth).expect(200)
+    expect(t.go.requests).toHaveLength(1)
+  })
+
+  it('reenvía Authorization intacto también con parámetros de paginación', async () => {
+    await request(t.app).get('/tasks').query({ limit: '2', cursor: CURSOR }).set('Authorization', auth).set('X-User-Id', 'otro').expect(200)
+    expect(t.go.requests[0]!.headers.authorization).toBe(auth)
+    expect(t.go.requests[0]!.headers['x-user-id']).toBeUndefined()
+  })
+
+  it.each([
+    ['limit=0', 'limit=0', 'limit'],
+    ['limit=101', 'limit=101', 'limit'],
+    ['limit=-5', 'limit=-5', 'limit'],
+    ['limit no entero (abc)', 'limit=abc', 'limit'],
+    ['limit decimal', 'limit=1.5', 'limit'],
+    ['limit vacío', 'limit=', 'limit'],
+    ['limit repetido', 'limit=1&limit=2', 'limit'],
+    ['cursor vacío', 'cursor=', 'cursor'],
+    ['cursor de 513 caracteres', `cursor=${'a'.repeat(513)}`, 'cursor'],
+    ['cursor con caracteres fuera de [A-Za-z0-9_-]', 'cursor=ab%20cd', 'cursor'],
+    ['cursor con relleno =', 'cursor=abcd%3D%3D', 'cursor'],
+    ['cursor con +', 'cursor=ab%2Bcd', 'cursor'],
+    ['cursor repetido', 'cursor=abc&cursor=def', 'cursor'],
+  ])('%s es 422 validation_failed con details[0].field y sin llamar a Go', async (_name, query, field) => {
+    const res = await request(t.app).get(`/tasks?${query}`).set('Authorization', auth)
+
+    expect(res.status).toBe(422)
+    expect(res.body).toMatchObject({ code: 'validation_failed', message: 'datos inválidos', details: [{ field }] })
+    expect(res.body.details[0].message).toEqual(expect.any(String))
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
+    expect(t.go.requests).toHaveLength(0)
+  })
+
+  it('la validación de limit y cursor precede a la autenticación, como las demás entradas', async () => {
+    const res = await request(t.app).get('/tasks?limit=0')
+    expect(res.status).toBe(422)
+    expect(t.go.requests).toHaveLength(0)
+  })
+
+  it('un parámetro desconocido (p. ej. userId, offset) es 400 invalid_request, no se reenvía ni se ignora', async () => {
+    for (const query of ['userId=otro', 'offset=10', 'limit=5&sort=asc', 'limit=0&userId=otro', 'limit[]=5', 'cursor=abc&page=2']) {
+      const res = await request(t.app).get(`/tasks?${query}`).set('Authorization', auth)
+      expect(res.status, query).toBe(400)
+      expect(res.body, query).toMatchObject({ code: 'invalid_request' })
+    }
+    expect(t.go.requests).toHaveLength(0)
+  })
+
+  it('un 422 de Go (cursor manipulado) es 422 validation_failed con los details de Go, no 502', async () => {
+    const details = [{ field: 'cursor', message: 'cursor inválido' }]
+    t.go.reply(() => ({ status: 422, body: { code: 'validation_failed', message: 'datos inválidos', details } }))
+    const res = await request(t.app).get('/tasks').query({ cursor: 'AAAA' }).set('Authorization', auth)
+
+    expect(res.status).toBe(422)
+    expect(res.body).toEqual({ code: 'validation_failed', message: 'datos inválidos', details })
+    expect(t.go.requests).toHaveLength(1)
+  })
+
+  it('un 500 de Go sigue siendo 500 internal_error genérico', async () => {
+    t.go.reply(() => ({ status: 500, body: { code: 'internal_error', message: 'FAILED_PRECONDITION: the query requires an index' } }))
+    const res = await request(t.app).get('/tasks').query({ limit: '5' }).set('Authorization', auth)
+
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ code: 'internal_error', message: 'error interno' })
+  })
+
+  it.each([
+    ['nextCursor vacío', { items: [], nextCursor: '' }],
+    ['nextCursor null', { items: [], nextCursor: null }],
+    ['nextCursor de más de 512 caracteres', { items: [], nextCursor: 'a'.repeat(513) }],
+    ['campo extra junto a nextCursor', { items: [], nextCursor: 'abc', userId: 'otro' }],
+  ])('respuesta de Go fuera de contrato (%s) es 502 y no se reenvía', async (_name, body) => {
+    t.go.reply(() => ({ status: 200, body }))
+    const res = await request(t.app).get('/tasks').set('Authorization', auth)
+
+    expect(res.status).toBe(502)
+    expect(res.body).toEqual({ code: 'upstream_unavailable', message: 'servicio no disponible' })
+  })
+
+  it('no registra el cursor ni lo devuelve en errores', async () => {
+    t.logs.length = 0
+    t.go.reply(() => ({ status: 200, body: { items: [], nextCursor: '' } }))
+    const bad = await request(t.app).get('/tasks').query({ cursor: CURSOR }).set('Authorization', auth)
+    const invalid = await request(t.app).get(`/tasks?cursor=${CURSOR}&limit=0`).set('Authorization', auth)
+
+    expect(bad.text).not.toContain(CURSOR)
+    expect(invalid.text).not.toContain(CURSOR)
+    expect(t.logs.join('\n')).not.toContain(CURSOR)
+  })
+})
+
 describe('mapeo de errores de Go a la API pública', () => {
   const errorFrom = (status: number, code: string, message: string) => () => ({ status, body: { code, message } })
 
@@ -290,6 +438,22 @@ describe('identidad de servicio hacia Go (GO_SERVICE_AUTH)', () => {
         expect(received.headers.authorization).toBe(userAuth)
         expect(received.headers['x-serverless-authorization']).toBe(`Bearer ${iam.serviceTokens.token}`)
       }
+    })
+
+    it('GET /tasks paginado lleva limit/cursor, el ID token de servicio y el JWT del usuario intacto', async () => {
+      await request(iam.app).get('/tasks').query({ limit: '3', cursor: 'abc_-123' }).set('Authorization', userAuth).expect(200)
+
+      expect(iam.go.requests[0]!.url).toBe('/tasks?limit=3&cursor=abc_-123')
+      expect(iam.go.requests[0]!.headers.authorization).toBe(userAuth)
+      expect(iam.go.requests[0]!.headers['x-serverless-authorization']).toBe(`Bearer ${iam.serviceTokens.token}`)
+    })
+
+    it('una petición de listado inválida (422) no obtiene ID token ni llama a Go', async () => {
+      const before = iam.serviceTokens.calls
+      await request(iam.app).get('/tasks?limit=0').set('Authorization', userAuth).expect(422)
+
+      expect(iam.serviceTokens.calls).toBe(before)
+      expect(iam.go.requests).toHaveLength(0)
     })
 
     it('ignora un X-Serverless-Authorization enviado por el cliente', async () => {
