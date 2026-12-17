@@ -30,11 +30,19 @@ export interface AppDependencies {
   serviceTokens?: ServiceTokenProvider
 }
 
+/**
+ * Patrón de diseño: Factory Function — decide qué `ServiceTokenProvider` construir según `GO_SERVICE_AUTH`, sin que quien lo
+ * usa conozca la implementación concreta.
+ */
 function serviceTokensFor(config: Config, override: ServiceTokenProvider | undefined): ServiceTokenProvider | undefined {
   if (config.goServiceAuth !== 'cloudrun-iam') return undefined
   return override ?? createCachedIdTokenProvider({ fetchIdToken: createGoogleIdTokenFetcher(config.goServiceAudience as string) })
 }
 
+/**
+ * Patrón de diseño: Inyección de dependencias (Composition Root) — recibe `AppDependencies` (Google OIDC, reloj, cliente de Go,
+ * proveedor de ID tokens), construye los servicios y los reparte a las rutas por `RouteContext`; las pruebas sustituyen cada uno.
+ */
 export function createApp({ config, google, logger = stderrLogger, clock, tasksClient, serviceTokens }: AppDependencies): Express {
   const gatewaySpec = loadOpenApi(contractPath('gateway.yaml', config.gatewayContractPath))
   const gatewayValidator = new ContractValidator(gatewaySpec, { lenientQuery: ['googleLoginCallback'] })

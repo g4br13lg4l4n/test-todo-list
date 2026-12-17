@@ -46,6 +46,9 @@ export interface TasksClientOptions {
  * Cliente HTTP del servicio Go. Solo reenvía `Authorization` (sin interpretarlo), `Accept` y
  * `Content-Type`, y añade por su cuenta `X-Serverless-Authorization` con `serviceTokens`: ninguna otra cabecera
  * del cliente llega a Go y el `userId` nunca viaja en la URL, la query ni el cuerpo (lo toma Go del `sub` del JWT).
+ *
+ * Patrón de diseño: Adapter / Gateway de servicio remoto — oculta HTTP, cabeceras de identidad, plazo y validación contra
+ * `tasks.yaml` tras la interfaz `TasksClient`, que es lo único que ven las rutas.
  */
 export function createTasksClient({ baseUrl, timeoutMs, validator, serviceTokens, logger }: TasksClientOptions): TasksClient {
   async function call(operationId: string, method: string, path: string, authorization: string, body?: unknown): Promise<UpstreamResult> {

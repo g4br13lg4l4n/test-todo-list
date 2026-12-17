@@ -6,6 +6,10 @@ import type { ContractValidator } from '../contract/validator.js'
 /**
  * Valida la petición contra la operación de gateway.yaml (rechaza, no limpia) y vigila que la
  * respuesta JSON que el gateway envía cumpla el mismo contrato: si no, responde 500 genérico y registra.
+ *
+ * Patrón de diseño: Middleware (cadena de responsabilidad de Express) — cada ruta lo antepone a su manejador y puede cortar
+ * la petición con un error de validación antes de llegar a él.
+ * Patrón de diseño: Decorator — envuelve `res.json` para comprobar la respuesta contra el contrato antes de enviarla.
  */
 export function contract(validator: ContractValidator, operationId: string, logger: Logger): RequestHandler {
   const operation = validator.operation(operationId)
