@@ -21,6 +21,9 @@ function fromServer(task: Task, patch: UpdateVars['patch'] | undefined): Display
  * Lista que se pinta: la caché del servidor más las escrituras en vuelo (actualización optimista).
  * Las operaciones pendientes se leen de TanStack Query y se aplican encima; al terminar, bien o mal,
  * dejan de aplicarse solas, de modo que un fallo revierte únicamente su propia tarea.
+ *
+ * Patrón de diseño: Optimistic Update — la UI refleja ya la creación, edición o borrado en vuelo y se corrige sola
+ * (rollback) si la API falla.
  */
 export function useDisplayTasks() {
   const query = useTasksQuery()

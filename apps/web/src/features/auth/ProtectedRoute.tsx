@@ -10,6 +10,9 @@ import { useSession } from './use-session'
  * Guardia de las rutas protegidas: exige el JWT en memoria. Sin JWT y sin marca de logout intenta una
  * sola vez el re-login silencioso (el arranque no cuenta para el máximo de la política ante 401);
  * con la marca o con un aviso pendiente va a `/login`. Nada de lo protegido se monta sin sesión.
+ *
+ * Patrón de diseño: Route Guard (Proxy de protección) — se interpone entre la ruta y su contenido y decide si lo
+ * deja pasar, redirige o espera.
  */
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const { authenticated, notice, redirecting } = useSession()
