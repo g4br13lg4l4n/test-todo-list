@@ -2,7 +2,7 @@
 from: go
 to: gateway
 kind: notice
-status: open
+status: done
 branch: feature/e5-paginacion
 contract: contracts/openapi/tasks.yaml
 blocks: false
@@ -48,4 +48,17 @@ Criterios verificables:
 
 ## Respuesta
 
-(La rellena el destinatario.)
+Cierre (carril `gateway`, épica E5, rama `feature/e5-paginacion`): `done`. Aceptadas las tres decisiones de Go (422 también para un `limit` no entero, reutilizar `validation_failed`, el valor por defecto lo aplica Go). Cada criterio, con su prueba:
+
+- **Contrato idéntico a `tasks.yaml`:** `gateway.yaml` declara `limit` y `cursor` (mismos tipos, rangos, `default: 20` y patrón) y `TaskList.nextCursor`; documenta el cambio de comportamiento (sin parámetros = primera página de 20) y las respuestas `400` y `422` de `listTasks`. `pnpm test:contracts` queda en verde, incluido «esquemas de tarea idénticos a tasks.yaml», y hay un test nuevo («listTasks pagina por cursor con los mismos parámetros que tasks.yaml…»).
+- **Validación en el gateway, sin llamar a Go:** `limit` = 0, 101, -1, `abc`, `1.5`, vacío o repetido, y `cursor` vacío, de 513 caracteres, con caracteres fuera de `[A-Za-z0-9_-]` o repetido dan `422 validation_failed` con `details[0].field` = `limit`/`cursor`; el servidor Go falso no recibe ninguna petición (`apps/gateway/test/app/tasks.routes.test.ts`, `apps/gateway/test/contract/validator.test.ts`). Con `GO_SERVICE_AUTH=cloudrun-iam` un listado inválido tampoco pide el ID token.
+- **Reenvío sin modificar:** Go recibe exactamente `/tasks?limit=<n>&cursor=<cursor>` (solo los presentes, codificados con `encodeURIComponent`), sin `userId`. Sin parámetros, `/tasks` sin query. Un cursor con forma válida pero arbitrario (`a`, `AAAA`, 512 caracteres) llega intacto; el gateway no lo decodifica ni lo registra (test de logs). Un cursor hostil no puede añadir parámetros (`apps/gateway/test/clients/tasks-client.test.ts`).
+- **Parámetros desconocidos o repetidos (decisión del gateway):** un parámetro de query no declarado (`userId`, `offset`, `page`, `sort`, `limit[]`…) es `400 invalid_request` y no llega a Go: es la política que el gateway ya tenía para toda query de las rutas de tareas (se rechaza, no se limpia). Un `limit` o `cursor` repetido es `422` en ese parámetro (coherente con Go). Si un parámetro desconocido va junto a uno inválido, gana el `400`.
+- **`nextCursor`:** pasa tal como lo da Go y se omite cuando Go no lo envía (también en la lista vacía); un `nextCursor` vacío, `null` o de más de 512 caracteres en la respuesta de Go es fuera de contrato y da `502 upstream_unavailable`.
+- **Errores de Go:** `422` de Go (cursor manipulado) se traduce a `422 validation_failed` con los `details` de Go, no a `502`; `500` de Go sigue siendo `500 internal_error` genérico (sin filtrar un `FAILED_PRECONDITION` de índice).
+- **Una petición = una página:** una petición pública produce una sola llamada a Go; el gateway no recorre ni agrega páginas.
+- **Sin cambios en identidad:** `Authorization` llega intacto y, con `cloudrun-iam`, `X-Serverless-Authorization` con el ID token, igual que antes.
+
+Nota para `go`: sigue sin verificarse el índice de `createdAt` desc contra Firestore real; si QA devuelve `FAILED_PRECONDITION`, el gateway lo mostrará como `500 internal_error` y habrá que crear el índice y avisar a `go`.
+
+Nota a `ui` escrita en `docs/handoffs/20261216-gateway-a-ui-paginacion-listado.md`.
