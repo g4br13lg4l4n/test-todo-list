@@ -34,17 +34,19 @@ type stubService struct {
 	gotID      string
 	gotCreate  application.CreateInput
 	gotChanges domain.Changes
+	gotList    application.ListInput
 	calls      int
 
-	list []domain.Task
-	task domain.Task
-	err  error
+	list       []domain.Task
+	nextCursor string
+	task       domain.Task
+	err        error
 }
 
-func (s *stubService) List(_ context.Context, userID string) ([]domain.Task, error) {
+func (s *stubService) List(_ context.Context, userID string, in application.ListInput) (application.ListResult, error) {
 	s.calls++
-	s.gotUser = userID
-	return s.list, s.err
+	s.gotUser, s.gotList = userID, in
+	return application.ListResult{Items: s.list, NextCursor: s.nextCursor}, s.err
 }
 
 func (s *stubService) Create(_ context.Context, userID string, in application.CreateInput) (domain.Task, error) {
@@ -122,7 +124,9 @@ func authedReq(t *testing.T, h http.Handler, path string, headers map[string]str
 
 type panicService struct{ stubService }
 
-func (*panicService) List(context.Context, string) ([]domain.Task, error) { panic("boom") }
+func (*panicService) List(context.Context, string, application.ListInput) (application.ListResult, error) {
+	panic("boom")
+}
 
 func newServerWith(t *testing.T, svc httpapi.TaskService) http.Handler {
 	t.Helper()

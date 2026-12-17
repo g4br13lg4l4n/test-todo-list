@@ -12,8 +12,11 @@ import (
 // acotan a userID; una tarea ajena es indistinguible de una inexistente
 // (domain.ErrTaskNotFound).
 type TaskRepository interface {
-	// List devuelve las tareas del usuario por createdAt descendente.
-	List(ctx context.Context, userID string) ([]domain.Task, error)
+	// List devuelve como mucho limit tareas del usuario (limit >= 1) por
+	// createdAt descendente, con desempate estable por id descendente. Si after
+	// no es nil, solo las que quedan estrictamente después de esa posición. Una
+	// lista vacía es []domain.Task{}, no un error.
+	List(ctx context.Context, userID string, after *domain.Cursor, limit int) ([]domain.Task, error)
 	// Create persiste la tarea asignándole un id y la devuelve completa.
 	Create(ctx context.Context, userID string, task domain.Task) (domain.Task, error)
 	// Update lee la tarea, aplica mutate y persiste el resultado de forma

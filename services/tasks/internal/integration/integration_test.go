@@ -162,3 +162,43 @@ func TestRejectsMissingAndForgedTokens(t *testing.T) {
 	status, _ = e.call(t, forged, http.MethodGet, "/tasks", "")
 	assert.Equal(t, http.StatusUnauthorized, status)
 }
+
+func TestListPaginationEndToEnd(t *testing.T) {
+	e := setup(t)
+	alice := e.token(t, fmt.Sprintf("alice-pag-%d", time.Now().UnixNano()))
+	bob := e.token(t, fmt.Sprintf("bob-pag-%d", time.Now().UnixNano()))
+
+	for i := 1; i <= 5; i++ {
+		status, _ := e.call(t, alice, http.MethodPost, "/tasks", fmt.Sprintf(`{"title":"tarea %d"}`, i))
+		require.Equal(t, http.StatusCreated, status)
+		time.Sleep(3 * time.Millisecond) // createdAt distinto (precisión de milisegundo)
+	}
+
+	var titles []string
+	path := "/tasks?limit=2"
+	for pages := 0; pages < 5; pages++ {
+		status, body := e.call(t, alice, http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, status)
+		for _, it := range body["items"].([]any) {
+			titles = append(titles, it.(map[string]any)["title"].(string))
+		}
+		next, more := body["nextCursor"].(string)
+		if !more {
+			break
+		}
+		path = "/tasks?limit=2&cursor=" + next
+	}
+	assert.Equal(t, []string{"tarea 5", "tarea 4", "tarea 3", "tarea 2", "tarea 1"}, titles)
+
+	status, body := e.call(t, alice, http.MethodGet, "/tasks?cursor=no-es-un-cursor", "")
+	assert.Equal(t, http.StatusUnprocessableEntity, status)
+	assert.Equal(t, "validation_failed", body["code"])
+
+	// El cursor de Alice no da acceso a nada de Bob ni al revés.
+	status, body = e.call(t, alice, http.MethodGet, "/tasks?limit=1", "")
+	require.Equal(t, http.StatusOK, status)
+	cursor := body["nextCursor"].(string)
+	status, body = e.call(t, bob, http.MethodGet, "/tasks?cursor="+cursor, "")
+	require.Equal(t, http.StatusOK, status)
+	assert.Empty(t, body["items"])
+}
