@@ -1,10 +1,10 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { contractResponse } from '../../test/msw/contract-handlers'
 import { server } from '../../test/msw/server'
 import { renderApp } from '../../test/render-app'
-import { createTasksBackend, makeTask } from '../../test/tasks-backend'
+import { createTasksBackend, deferred, makeTask } from '../../test/tasks-backend'
 import { clearSession, setAccessToken } from '../auth/session'
 
 vi.mock('../auth/navigation', () => ({ redirectTo: vi.fn() }))
@@ -96,6 +96,58 @@ describe('elemento de tarea (tasks-list.md, task-toggle.md, task-edit-delete.md)
       expect(within(item).getByRole('button', { name: `Editar tarea: ${XSS}` })).toBeInTheDocument()
       expect(within(item).getByRole('button', { name: `Eliminar tarea: ${XSS}` })).toBeInTheDocument()
       expect(item.querySelector('img')).toBeNull()
+    })
+  })
+
+  describe('identificador visible (AC-23)', () => {
+    it('AC-23: una tarea guardada muestra "ID: <id>" como texto, junto a la fecha, con título accesible', async () => {
+      const { item } = await renderTask({ id: 'abc-123' })
+
+      const id = within(item).getByText('ID: abc-123')
+      expect(id).toHaveAttribute('title', 'Identificador de la tarea')
+      expect(id.closest('p')).toContainElement(item.querySelector('time'))
+    })
+
+    it('AC-23: cada tarea de la lista muestra su propio id', async () => {
+      const { list } = await renderTask({ id: 'primera' }, [{ id: 'segunda', title: 'Otra' }])
+
+      const items = within(list).getAllByRole('listitem')
+      expect(within(items[0]!).getByText('ID: primera')).toBeInTheDocument()
+      expect(within(items[1]!).getByText('ID: segunda')).toBeInTheDocument()
+    })
+
+    it('AC-23 y AC-09: un id con HTML se muestra literal, sin crear elementos ni ejecutar nada', async () => {
+      const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+      const { item, list } = await renderTask({ id: XSS })
+
+      expect(within(item).getByText(`ID: ${XSS}`)).toBeInTheDocument()
+      expect(list.querySelector('img')).toBeNull()
+      expect(alert).not.toHaveBeenCalled()
+    })
+
+    it('AC-23: la tarea optimista sin id ("Guardando…") no muestra el identificador, y lo muestra al confirmarse', async () => {
+      const user = userEvent.setup()
+      const backend = createTasksBackend([makeTask({ id: 'old', title: 'Tarea existente' })])
+      const gate = deferred()
+      backend.intercept('createTask', async () => {
+        await gate.promise
+        return undefined
+      })
+      server.use(contractResponse('getMe'), ...backend.handlers)
+      renderApp({ path: '/' })
+      const list = await screen.findByRole('list', { name: 'Tareas' })
+
+      await user.type(screen.getByRole('textbox', { name: 'Título' }), 'Nueva')
+      await user.click(screen.getByRole('button', { name: 'Agregar tarea' }))
+
+      const [pending, saved] = within(list).getAllByRole('listitem')
+      expect(pending).toHaveTextContent('Guardando…')
+      expect(pending).not.toHaveTextContent(/ID:/)
+      expect(within(saved!).getByText('ID: old')).toBeInTheDocument()
+
+      gate.resolve()
+      await waitFor(() => expect(screen.queryByText('Guardando…')).not.toBeInTheDocument())
+      expect(within(list).getAllByText(/^ID: /)).toHaveLength(2)
     })
   })
 

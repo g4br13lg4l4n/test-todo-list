@@ -10,7 +10,7 @@ Solo el usuario cambia el estado a `approved`. Las specs de login y layout-heade
 |---|---|---|---|---|---|
 | [`login.md`](login.md) | E4 | `implemented` (aprobada por el usuario el 2026-12-16; implementada en E4) | RF-01, RF-08, RNF-05, RNF-03 | startGoogleLogin, googleLoginCallback, exchangeToken, getMe | 29 |
 | [`layout-header.md`](layout-header.md) | E4 | `implemented` (aprobada por el usuario el 2026-12-16; implementada en E4) | RF-02, RF-08, RNF-05, RNF-03 | getMe | 20 |
-| [`tasks-list.md`](tasks-list.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-03, RNF-03, RNF-05 | listTasks | 22 |
+| [`tasks-list.md`](tasks-list.md) | E5 | `draft` (AC-23 nuevo, id visible; pendiente de aprobación del usuario) | RF-03, RNF-03, RNF-05 | listTasks | 23 |
 | [`task-create.md`](task-create.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-04, RF-03, RNF-03, RNF-05 | createTask | 25 |
 | [`task-edit-delete.md`](task-edit-delete.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-05, RF-06, RNF-03, RNF-05 | updateTask, deleteTask | 30 |
 | [`task-toggle.md`](task-toggle.md) | E5 | `implemented` (aprobada por el usuario; implementada en E5) | RF-07, RNF-03, RNF-05 | updateTask | 22 |

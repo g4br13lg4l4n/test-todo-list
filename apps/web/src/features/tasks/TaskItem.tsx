@@ -128,6 +128,11 @@ export function TaskItem({ task, onDeleting }: TaskItemProps) {
                 <time dateTime={task.createdAt ?? undefined}>
                   {created.date} {created.time}
                 </time>
+                {task.id !== null ? (
+                  <span title="Identificador de la tarea" className="ml-2 break-all select-text">
+                    ID: {task.id}
+                  </span>
+                ) : null}
               </p>
             ) : null}
           </div>

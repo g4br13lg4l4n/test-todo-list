@@ -1,6 +1,6 @@
 ---
 feature: tasks-list
-status: implemented              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
+status: draft              # draft | approved | implemented. Solo el usuario la pasa a `approved`.
 requirements: [RF-03, RNF-03, RNF-05]
 api: [listTasks]
 ---
@@ -84,6 +84,9 @@ Sesión
 Accesibilidad
 - AC-22: THE SYSTEM SHALL anunciar el estado de carga con `role="status"` y el error con `role="alert"`, y NOT anunciar el estado vacío como alerta.
 
+Identificador visible (requisito del enunciado del examen: cada tarea indica id, título, descripción, fecha y hora)
+- AC-23: WHEN se muestra una tarea guardada, THE SYSTEM SHALL mostrar su `id` como texto discreto junto a la fecha de creación con el formato `ID: <id>` (texto pequeño y seleccionable, con `title="Identificador de la tarea"`), sin crear elementos a partir de su contenido; WHILE la tarea es optimista y aún no tiene `id` (estado "Guardando…"), THE SYSTEM SHALL NOT mostrar el identificador.
+
 ## Fuera de alcance
 - Paginación, filtros, búsqueda, orden elegido por el usuario y contadores (la API no los ofrece en la Fase 1).
 - Mostrar `completedAt` o `updatedAt`.
@@ -146,3 +149,6 @@ Pruebas implementadas en E5 y en verde. Usan MSW derivado de `gateway.yaml` (`co
 | AC-20 | RF-08, RNF-05 | listTasks | `src/features/tasks/TaskList.test.tsx` › logout vacía la caché y descarta respuestas tardías |
 | AC-21 | RNF-05 | listTasks | `src/features/tasks/no-persistence.test.tsx` › ninguna clave contiene el JWT ni datos de tareas |
 | AC-22 | RF-03 | listTasks | `src/features/tasks/TaskList.test.tsx` › roles de estado y alerta |
+| AC-23 | RF-03 | listTasks | `src/features/tasks/TaskItem.test.tsx` › identificador visible (AC-23) |
+
+Estado `draft` por el AC-23 (añadido tras la implementación inicial): solo el usuario la pasa a `approved`.
